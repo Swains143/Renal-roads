@@ -6164,9 +6164,11 @@ async function docLoadDraftForCurrentSelection(){
   repDirty = false;
   repPopulating = false;
   repStartRealtime('doctor');
+  await docGateCheck();
 }
 
 async function docSaveReport(status, silent){
+  if(DOC_GATE){ if(!silent) uiAlert(DOC_GATE); return; }
   if(status==='submitted'&&blankBlocked('doctor',docBuildContent())) return;
   const statusMsg = document.getElementById('doc-statusMsg');
   const periodStart = document.getElementById('doc-periodStart').value;
@@ -9763,6 +9765,7 @@ function dlCollect(){
   return c;
 }
 async function dlSave(silent){
+  if(DL_GATE){ if(!silent) uiAlert(DL_GATE); return false; }
   if(!dlDayName(dlDate)||!dlEditable) return false;
   const m=document.getElementById('dl-status');
   if(!silent) showLoading('Saving daily report...');
@@ -9841,6 +9844,7 @@ async function renderDailyLog(){
   (inp.details||[]).forEach(r=>dlAddInp(r));
   dlRenderStrip();
   if(!dlEditable) mc.querySelectorAll('.dl-form input,.dl-form textarea,.dl-form .rep-yn button,.dl-form .rep-add-row,.dl-form .rep-remove-btn').forEach(e=>{ e.disabled=true; });
+  await dlGateCheck();
   if(!dlTimer) dlTimer=setInterval(()=>{ if(currentTab==='dailylog'&&dlDirty&&dlEditable) dlSave(true); },45000);
 }
 const _dlOrigRender=render;
@@ -9908,6 +9912,76 @@ async function weekGateAllow(p){
   if(!(await uiConfirm("Allow work on this week even though last week's report was not submitted?"))) return;
   WEEK_GATE[p]=false; const b=document.getElementById(p+'-gateBanner'); if(b) b.remove();
   (p==='rep'?repSetFormEditable:opSetFormEditable)(true);
+}
+
+// ---- Rule (extended): Daily Reports and the Doctor's Report follow the same "last week must be submitted first" rule ----
+let DL_GATE=false, DOC_GATE=false;
+function dlGateInputs(on){ const mc=document.getElementById('main-content'); if(!mc) return; mc.querySelectorAll('.dl-form input,.dl-form textarea,.dl-form .rep-yn button,.dl-form .rep-add-row,.dl-form .rep-remove-btn').forEach(e=>{ e.disabled=!on; }); }
+async function dlGateCheck(){
+  DL_GATE=false; const old=document.getElementById('dl-gateBanner'); if(old) old.remove();
+  if(!dlEditable||!dlDate||!dlDayName(dlDate)) return;
+  const d0=dlDate, fac=dlFac, start=dlWeekDates(d0)[0].iso;
+  const {data,error}=await db.rpc('rr_report_list_submitted',{p_session:sessionToken,p_facility_type:fac});
+  if(error||!data) return;                                  // if the list cannot be read, do not block
+  if(currentTab!=='dailylog'||dlDate!==d0||dlFac!==fac) return;
+  const T=['operational','doctor_weekly','monthly_clinical','daily_clinical'];
+  const mine=data.filter(r=>!r.content||!T.includes(r.content.report_type));   // weekly clinical reports
+  const ps=new Date(dlParse(start)); ps.setDate(ps.getDate()-7);
+  const prevStart=dlIso(ps), prevEnd=(()=>{ const e=new Date(dlParse(start)); e.setDate(e.getDate()-1); return dlIso(e); })(), lastSat=(()=>{ const e=new Date(ps); e.setDate(ps.getDate()+5); return dlIso(e); })();
+  const hasPrev=mine.some(r=>r.period_start<=prevEnd&&r.period_end>=prevStart);
+  const hasHistory=mine.some(r=>r.period_end<start);        // a facility's very first week is never blocked
+  if(hasPrev||!hasHistory) return;
+  DL_GATE="Last week's report has not been submitted. Submit it before filling in this week's daily reports.";
+  dlGateInputs(false);
+  const isAdmin=currentUser&&(currentUser.role==='admin'||currentUser.hidden);
+  const div=document.createElement('div'); div.id='dl-gateBanner'; div.className='alert alert-info'; div.style.cssText='border-left:6px solid #dc2626;display:block';
+  div.innerHTML=`<b><i class="ti ti-lock"></i> You can't fill in this week's daily report yet.</b><div style="margin:4px 0 8px">The weekly clinical report for ${prevStart} to ${lastSat} (${facLabel(fac)}) was not submitted. Submit it first, then come back to this week.</div><button type="button" class="btn btn-primary" onclick="dlGateOpenPrev('${prevStart}','${lastSat}')">Open last week's report</button>${isAdmin?` <button type="button" class="btn" onclick="dlGateAllow()">Continue anyway (admin)</button>`:''}`;
+  const f=document.querySelector('#main-content .dl-form'); if(f&&f.parentNode) f.parentNode.insertBefore(div,f);
+}
+async function dlGateOpenPrev(a,b){
+  const fac=dlFac;
+  if(dlDirty&&!(await uiConfirm('You have unsaved changes. Leave without saving?'))) return;
+  dlDirty=false; sideOpenReport('clinical',fac);
+  await dlWaitFor(()=>currentTab==='report'&&document.getElementById('rep-periodStart'),6000);
+  await new Promise(r=>setTimeout(r,700));
+  if(document.getElementById('rep-periodStart')) await weekGateOpenPrev('rep',a,b);
+}
+async function dlGateAllow(){
+  if(!(await uiConfirm("Allow daily reports for this week even though last week's report was not submitted?"))) return;
+  DL_GATE=false; const b=document.getElementById('dl-gateBanner'); if(b) b.remove(); dlGateInputs(true);
+}
+// Doctor's Report
+async function docGateCheck(){
+  const was=!!DOC_GATE; DOC_GATE=false; const old=document.getElementById('doc-gateBanner'); if(old) old.remove();
+  if(was) docSetFormEditable(true);
+  const sEl=document.getElementById('doc-periodStart'); if(!sEl||!sEl.value) return;
+  const start=sEl.value;
+  const {data,error}=await db.rpc('rr_report_list_submitted',{p_session:sessionToken,p_facility_type:'doctor'});
+  if(error||!data) return;
+  if(!document.getElementById('doc-periodStart')||document.getElementById('doc-periodStart').value!==start) return;
+  const mine=data.filter(r=>r.content&&r.content.report_type==='doctor_weekly');
+  const ps=new Date(dlParse(start)); ps.setDate(ps.getDate()-7);
+  const prevStart=dlIso(ps), prevEnd=(()=>{ const e=new Date(dlParse(start)); e.setDate(e.getDate()-1); return dlIso(e); })(), lastSat=(()=>{ const e=new Date(ps); e.setDate(ps.getDate()+5); return dlIso(e); })();
+  const endV=(document.getElementById('doc-periodEnd')||{}).value||start;
+  if(mine.some(r=>r.period_start<=endV&&r.period_end>=start)) return;           // this week is already submitted: nothing to start
+  const hasPrev=mine.some(r=>r.period_start<=prevEnd&&r.period_end>=prevStart);
+  const hasHistory=mine.some(r=>r.period_end<start);
+  if(hasPrev||!hasHistory) return;
+  DOC_GATE="Last week's report has not been submitted. Submit it before saving this week's report.";
+  docSetFormEditable(false);
+  ['periodStart','periodEnd'].forEach(k=>{ const e=document.getElementById('doc-'+k); if(e) e.disabled=false; });
+  const isAdmin=currentUser&&(currentUser.role==='admin'||currentUser.hidden);
+  const div=document.createElement('div'); div.id='doc-gateBanner'; div.className='alert alert-info'; div.style.cssText='border-left:6px solid #dc2626;display:block';
+  div.innerHTML=`<b><i class="ti ti-lock"></i> You can't start this week's report yet.</b><div style="margin:4px 0 8px">The Doctor's report for ${prevStart} to ${lastSat} was not submitted. Submit it first, then come back to this week.</div><button type="button" class="btn btn-primary" onclick="docGateOpenPrev('${prevStart}','${lastSat}')">Open last week's report</button>${isAdmin?` <button type="button" class="btn" onclick="docGateAllow()">Continue anyway (admin)</button>`:''}`;
+  const ban=document.getElementById('doc-viewingPastBanner'); if(ban&&ban.parentNode) ban.parentNode.insertBefore(div,ban);
+}
+async function docGateOpenPrev(a,b){
+  document.getElementById('doc-periodStart').value=a; document.getElementById('doc-periodEnd').value=b;
+  await docLoadDraftForCurrentSelection();
+}
+async function docGateAllow(){
+  if(!(await uiConfirm("Allow work on this week even though last week's report was not submitted?"))) return;
+  DOC_GATE=false; const b=document.getElementById('doc-gateBanner'); if(b) b.remove(); docSetFormEditable(true);
 }
 // ---- Rule: a blank report cannot be submitted ----
 const BLANK_IGNORE=new Set(['report_type','facility_type','prepared_by','clinician_name','designation','reporting_units','heparin_usage','reverse_rinse_last_date','all_functional']);

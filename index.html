@@ -1987,7 +1987,7 @@ html:not([data-theme="dark"]) #login-page .login-footer strong{color:#3F6B0E}
   <div class="form-grid">
     <div class="form-group"><label>Full name *</label><input id="u-name" placeholder="Display name"></div>
     <div class="form-group"><label>Username *</label><input id="u-username" placeholder="Login username"></div>
-    <div class="form-group"><label>Password *</label><input id="u-password" type="password" placeholder="Set password"></div>
+    <div class="form-group"><label>Password *</label><input id="u-password" type="password" placeholder="At least 8 characters" autocomplete="new-password"></div>
     <div class="form-group"><label>Role</label><select id="u-role"><option value="staff">Nurse</option><option value="incharge">Nurse in charge</option><option value="doctor">Doctor</option><option value="admin">Admin</option><option value="viewer">Viewer (read-only)</option></select></div>
   </div>
   <div class="modal-err" id="user-error"><i class="ti ti-alert-circle"></i><span id="user-error-msg"></span></div>
@@ -8284,12 +8284,28 @@ function openAddUser(){
   if(!currentUser||!currentUser.hidden){uiAlert('You do not have permission to register users.');return;}
   ['u-name','u-username','u-password'].forEach(k=>document.getElementById(k).value='');document.getElementById('u-role').value='staff';document.getElementById('user-error').classList.remove('show');document.getElementById('user-modal').classList.add('open');
 }
+// ---- Password rules for NEW and RESET passwords (existing passwords keep working until they are next changed) ----
+const PW_COMMON=new Set(('password,passw0rd,password1,password12,password123,password1234,12345678,123456789,1234567890,12345678910,11111111,00000000,87654321,qwertyui,qwerty123,qwertyuiop,qwerty12,1q2w3e4r,1qaz2wsx,abc12345,abcd1234,abcdefgh,iloveyou,welcome1,welcome123,admin123,admin1234,administrator,letmein1,letmein123,changeme,changeme1,test1234,default1,monkey123,dragon123,football,baseball,sunshine,princess,trustno1,kenya123,kenya2024,kenya2025,nairobi1,nairobi123,hospital,hospital1,hospital123,nurse123,doctor123,renalroads,renal123,renalroads1,benacare,benacare1,benacare123,dialysis,dialysis1').split(','));
+function pwProblem(pw){
+  const hints=Array.prototype.slice.call(arguments,1).filter(Boolean);
+  if(!pw||pw.length<8) return 'Password must be at least 8 characters.';
+  const l=pw.toLowerCase(), base=l.replace(/[0-9!@#$%^&*._-]+$/,'');
+  if(PW_COMMON.has(l)||PW_COMMON.has(base)) return 'That password is too common and has appeared in data breaches. Choose something less guessable.';
+  if(/^(.)\1+$/.test(pw)) return 'Password cannot be one repeated character.';
+  if('0123456789012345'.includes(l)||'9876543210987654'.includes(l)||'abcdefghijklmnopqrstuvwxyz'.includes(l)||'qwertyuiopasdfghjklzxcvbnm'.includes(l)) return 'Password cannot be a simple sequence such as 12345678 or abcdefgh.';
+  for(const h of hints){
+    String(h).toLowerCase().split(/[^a-z0-9]+/).filter(w=>w.length>=4).forEach(w=>{ if(l.includes(w)) throw new Error('Password cannot contain the name or username ("'+w+'").'); });
+  }
+  if(new Set(l).size<4) return 'Use a password with more variety of characters.';
+  return '';
+}
+function pwCheck(pw){ try{ return pwProblem.apply(null,arguments); }catch(e){ return e.message; } }
 async function saveUser(){
   if(!currentUser||!currentUser.hidden)return;
   const name=document.getElementById('u-name').value.trim(),username=document.getElementById('u-username').value.trim().toLowerCase(),password=document.getElementById('u-password').value,role=document.getElementById('u-role').value;
   const showErr=msg=>{document.getElementById('user-error-msg').textContent=msg;document.getElementById('user-error').classList.add('show');};
   if(!name||!username||!password)return showErr('All fields are required.');
-  if(password.length<4)return showErr('Password must be at least 4 characters.');
+  { const pe=pwCheck(password,name,username); if(pe)return showErr(pe); }
   showLoading('Registering...');
   const {error}=await db.rpc('rr_create_user',{p_session:sessionToken,p_name:name,p_username:username,p_password:password,p_role:role});
   hideLoading();
@@ -8315,7 +8331,7 @@ async function saveResetPassword(){
   const pwConfirm=document.getElementById('rp-password-confirm').value;
   const showErr=msg=>{document.getElementById('reset-password-error-msg').textContent=msg;document.getElementById('reset-password-error').classList.add('show');};
   if(!pw||!pwConfirm)return showErr('Please fill in both password fields.');
-  if(pw.length<4)return showErr('Password must be at least 4 characters.');
+  { const ru=(window.__usersList||[]).find(x=>String(x.id)===String(resetPasswordUserId)); const pe=pwCheck(pw,ru&&ru.name,ru&&ru.username); if(pe)return showErr(pe); }
   if(pw!==pwConfirm)return showErr('Passwords do not match.');
   showLoading('Resetting password...');
   const {error}=await db.rpc('rr_set_password',{p_session:sessionToken,p_id:resetPasswordUserId,p_password:pw});
@@ -8412,7 +8428,7 @@ async function submitSignup(){
         em=document.getElementById('su-email').value.trim().toLowerCase(),pw=document.getElementById('su-password').value,pw2=document.getElementById('su-password2').value;
   if(!name||!un||!em||!pw)return setErr('signup','All fields are required.');
   if(!document.getElementById('su-accept').checked)return setErr('signup','Please tick the box to confirm you are 18 or older and accept the Terms & conditions.');
-  if(pw.length<8)return setErr('signup','Password must be at least 8 characters.');
+  { const pe=pwCheck(pw,name,un); if(pe)return setErr('signup',pe); }
   if(pw!==pw2)return setErr('signup','Passwords do not match.');
   const btn=document.getElementById('signup-btn');btn.disabled=true;
   const {error}=await db.rpc('rr_signup_request',{p_name:name,p_username:un,p_email:em,p_password:pw});
@@ -8447,7 +8463,7 @@ function closeResetModal(){resetToken=null;closeModal('reset-modal');}
 async function submitReset(){
   clearErr('reset');
   const pw=document.getElementById('rs-password').value,pw2=document.getElementById('rs-password2').value;
-  if(pw.length<8)return setErr('reset','Password must be at least 8 characters.');
+  { const pe=pwCheck(pw); if(pe)return setErr('reset',pe); }
   if(pw!==pw2)return setErr('reset','Passwords do not match.');
   const btn=document.getElementById('reset-btn');btn.disabled=true;
   const {error}=await db.rpc('rr_reset_complete',{p_token:resetToken,p_password:pw});

@@ -1569,7 +1569,7 @@ html:not([data-theme="dark"]) #login-page .login-footer strong{color:#3F6B0E}
   <div class="side-group"><div class="side-label">Facilities &amp; Reports</div>
     <div class="tab side-fac" id="tab-fac-truck" onclick="sideToggleFacility('truck')"><i class="ti ti-truck" style="font-size:14px;vertical-align:-2px;margin-right:4px"></i>Mobile Truck<i class="ti ti-chevron-down side-chev"></i></div>
     <div class="side-sub" id="side-sub-truck">
-      <div class="side-sub-item" data-fac="truck" data-kind="dailylog" onclick="sideOpenReport('dailylog','truck')">Daily Log</div>
+      <div class="side-sub-item" data-fac="truck" data-kind="dailylog" onclick="sideOpenReport('dailylog','truck')">Daily Report</div>
       <div class="side-sub-item" data-fac="truck" data-kind="clinical" onclick="sideOpenReport('clinical','truck')">Clinical Report</div>
       <div class="side-sub-item" data-fac="truck" data-kind="operational" onclick="sideOpenReport('operational','truck')">Operational Report</div>
       <div class="side-sub-item" data-fac="truck" data-kind="monthly" onclick="sideOpenReport('monthly','truck')">Monthly Report</div>
@@ -1577,7 +1577,7 @@ html:not([data-theme="dark"]) #login-page .login-footer strong{color:#3F6B0E}
     </div>
     <div class="tab side-fac" id="tab-fac-kigumo" onclick="sideToggleFacility('kigumo')"><i class="ti ti-building-hospital" style="font-size:14px;vertical-align:-2px;margin-right:4px"></i>Kigumo<i class="ti ti-chevron-down side-chev"></i></div>
     <div class="side-sub" id="side-sub-kigumo">
-      <div class="side-sub-item" data-fac="kigumo" data-kind="dailylog" onclick="sideOpenReport('dailylog','kigumo')">Daily Log</div>
+      <div class="side-sub-item" data-fac="kigumo" data-kind="dailylog" onclick="sideOpenReport('dailylog','kigumo')">Daily Report</div>
       <div class="side-sub-item" data-fac="kigumo" data-kind="clinical" onclick="sideOpenReport('clinical','kigumo')">Clinical Report</div>
       <div class="side-sub-item" data-fac="kigumo" data-kind="operational" onclick="sideOpenReport('operational','kigumo')">Operational Report</div>
       <div class="side-sub-item" data-fac="kigumo" data-kind="monthly" onclick="sideOpenReport('monthly','kigumo')">Monthly Report</div>
@@ -1621,7 +1621,7 @@ html:not([data-theme="dark"]) #login-page .login-footer strong{color:#3F6B0E}
       <option value="disinfection" id="opt-disinfection">🦠 Disinfection</option>
       <option value="report" id="opt-report">📋 Weekly Report</option>
       <option value="monthlyreport" id="opt-monthlyreport">🗓️ Monthly Report</option>
-      <option value="dailylog" id="opt-dailylog">📝 Daily Log</option>
+      <option value="dailylog" id="opt-dailylog">📝 Daily Report</option>
       <option value="heparin" id="opt-heparin">💧 Heparin</option>
     </select>
   </div>
@@ -2466,7 +2466,7 @@ async function switchTab(t){
   if(t==='recycle'){ const sel=document.getElementById('tab-select'); if(sel) sel.value=currentTab; showRecycleBin(); return; }
   if(!tabAllowed(t)) t='home';
   if(currentTab==='dailylog' && t!==currentTab && dlDirty){
-    if(!(await uiConfirm('You have unsaved changes in the Daily Log. Leave without saving?'))){ const sel=document.getElementById('tab-select'); if(sel) sel.value=currentTab; return; }
+    if(!(await uiConfirm('You have unsaved changes in the Daily Report. Leave without saving?'))){ const sel=document.getElementById('tab-select'); if(sel) sel.value=currentTab; return; }
     dlDirty=false;
   }
   const leavingReportTabs = (currentTab==='report'||currentTab==='monthlyreport');
@@ -4199,8 +4199,8 @@ async function renderClinicalReport(){
         </div>
       </div>
       <div class="rep-row" style="align-items:center;gap:10px" id="rep-fillDailyRow">
-        <button type="button" class="btn" onclick="repFillFromDaily()"><i class="ti ti-wand"></i> Fill from Daily Logs</button>
-        <span class="rep-hint" style="margin:0">Collects this week's Daily Logs into Outpatients, Staff register, Patient Events, machines and the other sections. You can still edit everything afterwards.</span>
+        <button type="button" class="btn" onclick="repFillFromDaily()"><i class="ti ti-wand"></i> Fill from Daily Reports</button>
+        <span class="rep-hint" style="margin:0">Collects this week's Daily Reports into Outpatients, Staff register, Patient Events, machines and the other sections. You can still edit everything afterwards.</span>
       </div>
       <div id="rep-viewingPastBanner" class="alert alert-info" style="display:none">
         <i class="ti ti-info-circle"></i><div>Viewing a past submitted report (read-only). Use Export to save it, or "Back to current week" to resume editing.</div>
@@ -4703,14 +4703,35 @@ async function repPopulatePastReportsDropdown(){
   select.innerHTML = isViewer ? '<option value="">Select a submitted report...</option>' : '<option value="">Current week (editable)</option>';
   const { data, error } = await db.rpc(isViewer?'rr_report_list_submitted_viewer':'rr_report_list_submitted', {p_session:sessionToken, p_facility_type:repFacility});
   if(error || !data) return;
-  data.filter(r => !r.content || r.content.report_type !== 'operational').slice(0,52).forEach(r=>{
+  data.filter(r => !r.content || r.content.report_type !== 'operational').forEach(r=>{
     const opt = document.createElement('option');
     opt.value = r.id;
     opt.textContent = `${r.period_start} to ${r.period_end}`;
     select.appendChild(opt);
   });
+  if(!isViewer) await repAddRecentDrafts(select);
+}
+// Weeks that were filled in and saved but never submitted would otherwise be unreachable once the week has passed.
+async function repAddRecentDrafts(select){
+  const mon=new Date(); mon.setDate(mon.getDate()-((mon.getDay()+6)%7)); mon.setHours(0,0,0,0);
+  const jobs=[]; for(let i=1;i<=12;i++){ const a=new Date(mon); a.setDate(mon.getDate()-7*i); const b=new Date(a); b.setDate(a.getDate()+5); jobs.push([dlIso(a),dlIso(b)]); }
+  const res=await Promise.all(jobs.map(j=>db.rpc('rr_report_drafts',{p_session:sessionToken,p_facility_type:repFacility,p_period_start:j[0],p_period_end:j[1]})));
+  const found=[]; res.forEach((x,i)=>{ if(!x.error&&(x.data||[]).some(r=>!r.content||(r.content.report_type!=='operational'&&r.content.report_type!=='daily_clinical'))) found.push(jobs[i]); });
+  if(!found.length) return;
+  const grp=document.createElement('optgroup'); grp.label='Saved but NOT submitted (open to finish and submit)';
+  found.forEach(j=>{ const o=document.createElement('option'); o.value='draft|'+j[0]+'|'+j[1]; o.textContent='Draft: '+j[0]+' to '+j[1]; grp.appendChild(o); });
+  select.appendChild(grp);
 }
 async function repOnPastReportChange(id){
+  if(id&&String(id).startsWith('draft|')){
+    if(repDirty && !(await uiConfirm('You have unsaved changes in the current draft. Discard them and open the other week?'))){ document.getElementById('rep-pastReportSelect').value=''; return; }
+    const p=id.split('|');
+    document.getElementById('rep-viewingPastBanner').style.display='none'; document.getElementById('rep-backToCurrentBtn').style.display='none';
+    document.getElementById('rep-periodStart').value=p[1]; document.getElementById('rep-periodEnd').value=p[2];
+    repSetFormEditable(true);
+    await repLoadDraftForCurrentSelection();
+    return;
+  }
   const isViewer = currentUser && currentUser.role === 'viewer' && !currentUser.hidden;
   const banner = document.getElementById('rep-viewingPastBanner');
   const backBtn = document.getElementById('rep-backToCurrentBtn');
@@ -5189,7 +5210,7 @@ async function moPopulatePastReportsDropdown(){
   select.innerHTML = isViewer ? '<option value="">Select a submitted report...</option>' : '<option value="">Current month (editable)</option>';
   const { data, error } = await db.rpc(isViewer?'rr_report_list_submitted_viewer':'rr_report_list_submitted', {p_session:sessionToken, p_facility_type:moFacility});
   if(error || !data) return;
-  data.filter(r => r.content && r.content.report_type === 'monthly_clinical').slice(0,52).forEach(r=>{
+  data.filter(r => r.content && r.content.report_type === 'monthly_clinical').forEach(r=>{
     const opt = document.createElement('option');
     opt.value = r.id;
     const np = moNormalizePeriod(r.period_start, r.period_end);
@@ -5613,7 +5634,7 @@ async function opPopulatePastReportsDropdown(){
   select.innerHTML = isViewer ? '<option value="">Select a submitted report...</option>' : '<option value="">Current week (editable)</option>';
   const { data, error } = await db.rpc(isViewer?'rr_report_list_submitted_viewer':'rr_report_list_submitted', {p_session:sessionToken, p_facility_type:opFacility});
   if(error || !data) return;
-  data.filter(r => r.content && r.content.report_type === 'operational').slice(0,52).forEach(r=>{
+  data.filter(r => r.content && r.content.report_type === 'operational').forEach(r=>{
     const opt = document.createElement('option');
     opt.value = r.id;
     opt.textContent = `${r.period_start} to ${r.period_end}`;
@@ -6053,7 +6074,7 @@ async function docPopulatePastReportsDropdown(){
   select.innerHTML = isViewer ? '<option value="">Select a submitted report...</option>' : '<option value="">Current week (editable)</option>';
   const { data, error } = await db.rpc(isViewer?'rr_report_list_submitted_viewer':'rr_report_list_submitted', {p_session:sessionToken, p_facility_type:'doctor'});
   if(error || !data) return;
-  data.filter(r => r.content && r.content.report_type === 'doctor_weekly').slice(0,52).forEach(r=>{
+  data.filter(r => r.content && r.content.report_type === 'doctor_weekly').forEach(r=>{
     const opt = document.createElement('option');
     opt.value = r.id;
     opt.textContent = `${r.period_start} to ${r.period_end}`;
@@ -9610,7 +9631,7 @@ function dlCollect(){
 async function dlSave(silent){
   if(!dlDayName(dlDate)||!dlEditable) return false;
   const m=document.getElementById('dl-status');
-  if(!silent) showLoading('Saving daily log...');
+  if(!silent) showLoading('Saving daily report...');
   const r=await db.rpc('rr_report_save',{p_session:sessionToken,p_id:dlId||null,p_facility_type:dlFac,p_period_start:dlDate,p_period_end:dlDate,p_content:dlCollect(),p_status:'draft'});
   if(!silent) hideLoading();
   if(r.error){ if(m){ m.textContent=(silent?'Autosave failed: ':'Could not save: ')+r.error.message; m.className='rep-status-msg dirty'; } return false; }
@@ -9641,12 +9662,12 @@ function dlRenderStrip(){
 }
 async function renderDailyLog(){
   if(!dlDate) dlDate=hepLocalToday();
-  showLoading('Loading daily log...'); await dlLoadWeek(); hideLoading();
+  showLoading('Loading daily report...'); await dlLoadWeek(); hideLoading();
   const mc=document.getElementById('main-content'), today=hepLocalToday();
   const bad=Object.values(dlWeek).find(x=>x.error);
   const pill=dlFac==='truck'?'Mobile Truck':'Kigumo';
-  const head=`<div class="rep-card" style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:14px"><div><h2 style="margin-bottom:2px">Daily Log</h2><div class="rep-hint" style="margin-bottom:0">Fill this each day. The Weekly Clinical Report collects the days automatically.</div></div><span class="rep-fac-pill">${pill}</span></div>`;
-  if(bad){ mc.innerHTML=`<div class="rep-page facility-${dlFac}">${head}<div class="alert alert-info"><i class="ti ti-info-circle"></i><div>Could not load daily logs: ${repEsc(bad.error)}</div></div></div>`; return; }
+  const head=`<div class="rep-card" style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:14px"><div><h2 style="margin-bottom:2px">Daily Report</h2><div class="rep-hint" style="margin-bottom:0">Fill this each day. The Weekly Clinical Report collects the days automatically.</div></div><span class="rep-fac-pill">${pill}</span></div>`;
+  if(bad){ mc.innerHTML=`<div class="rep-page facility-${dlFac}">${head}<div class="alert alert-info"><i class="ti ti-info-circle"></i><div>Could not load daily reports: ${repEsc(bad.error)}</div></div></div>`; return; }
   const cur=dlWeek[dlDate]||{}, c=cur.content||{}; dlId=cur.id||null; dlDirty=false;
   dlEditable=!(currentUser&&currentUser.role==='viewer')&&!facReadOnly(dlFac);
   const sunday=!dlDayName(dlDate), ev=c.events||{}, st=c.staff||{}, kg=c.kigumo||{}, tk=c.truck||{}, stn=tk.stations||{}, inp=c.inpatients||{};
@@ -9669,7 +9690,20 @@ async function renderDailyLog(){
   mc.innerHTML=`<div class="rep-page facility-${dlFac}">${head}
     <div class="rep-card"><div class="rep-row"><div class="rep-field"><label>Date</label><input type="date" id="dl-date" value="${dlDate}" max="${today}" onchange="dlGoto(this.value||'${dlDate}')"></div><div class="rep-field"><label>Filled in by</label><input type="text" id="dl-by" value="${repEsc(c.prepared_by||(currentUser?currentUser.name:''))}" oninput="dlMarkDirty()"></div></div><div id="dl-strip" style="margin-top:10px"></div></div>
     ${form}
-    <div class="rep-footer-bar"><span class="rep-status-msg" id="dl-status">${cur.id?'Saved earlier':'Not saved yet'}</span><button type="button" class="btn" onclick="sideOpenReport('clinical','${dlFac}')"><i class="ti ti-file-text"></i> Open weekly report</button>${dlEditable&&!sunday?`<button type="button" class="btn btn-primary" onclick="dlSave(false)"><i class="ti ti-device-floppy"></i> Save daily log</button>`:''}</div></div>`;
+    <details class="rep-card" id="dl-trace"><summary style="cursor:pointer;font-weight:700"><i class="ti ti-search"></i> Trace saved reports: why is a report not showing?</summary>
+      <div class="rep-hint" style="margin-top:8px">Pick a month and facility to list every report saved for it, whether still a draft or submitted, and which days have no daily report.</div>
+      <div class="rep-row" style="align-items:flex-end"><div class="rep-field"><label>Month</label><input type="month" id="dl-traceMonth" value="${dlDate.slice(0,7)}"></div>
+        <div class="rep-field"><label>Facility</label><select id="dl-traceFac"><option value="truck" ${dlFac==='truck'?'selected':''}>Mobile Truck</option><option value="kigumo" ${dlFac==='kigumo'?'selected':''}>Kigumo</option></select></div>
+        <div class="rep-field"><button type="button" class="btn btn-primary" onclick="dlTrace()"><i class="ti ti-search"></i> Find reports</button></div></div>
+      <div id="dl-traceOut"></div>
+      <div class="rep-hint" style="margin-top:10px"><b>Common reasons a report does not show:</b><br>
+      1. It is still a <b>Draft</b>. Only submitted weekly reports appear in "Past reports" and are added into the Monthly Report.<br>
+      2. It was saved under the <b>other facility</b> (Mobile Truck or Kigumo).<br>
+      3. The <b>week or date is different</b>. A weekly draft is found only for its exact Monday to Saturday dates, and a daily report only for its date.<br>
+      4. Operational reports are listed separately from Clinical ones, and Monthly reports have their own list.<br>
+      5. The Monthly Report counts a week in the month its <b>end date</b> falls in, and only if submitted.<br>
+      6. Viewers can see submitted reports only.</div></details>
+    <div class="rep-footer-bar"><span class="rep-status-msg" id="dl-status">${cur.id?'Saved earlier':'Not saved yet'}</span><button type="button" class="btn" onclick="sideOpenReport('clinical','${dlFac}')"><i class="ti ti-file-text"></i> Open weekly report</button>${dlEditable&&!sunday?`<button type="button" class="btn btn-primary" onclick="dlSave(false)"><i class="ti ti-device-floppy"></i> Save daily report</button>`:''}</div></div>`;
   (inp.details||[]).forEach(r=>dlAddInp(r));
   dlRenderStrip();
   if(!dlEditable) mc.querySelectorAll('.dl-form input,.dl-form textarea,.dl-form .rep-yn button,.dl-form .rep-add-row,.dl-form .rep-remove-btn').forEach(e=>{ e.disabled=true; });
@@ -9680,21 +9714,73 @@ render=async function(){
   if(currentTab==='dailylog'){ updateBadge().catch(()=>{}); repStopAutoSave(); repStopRealtime(); return renderDailyLog(); }
   return _dlOrigRender();
 };
-// ---- Weekly Clinical Report: collect the week's Daily Logs into the form ----
+// ---- Weekly Clinical Report: collect the week's Daily Reports into the form ----
+function dlTypeOf(r){ const t=r.content&&r.content.report_type; return t==='daily_clinical'?'Daily report':t==='operational'?'Operational':t==='monthly_clinical'?'Monthly':t==='doctor_weekly'?"Doctor's":'Weekly clinical'; }
+async function dlTrace(){
+  const out=document.getElementById('dl-traceOut'), mv=document.getElementById('dl-traceMonth').value, fac=document.getElementById('dl-traceFac').value;
+  if(!mv){ out.innerHTML='<div class="rep-hint">Choose a month first.</div>'; return; }
+  const p=mv.split('-').map(Number), first=new Date(p[0],p[1]-1,1), last=new Date(p[0],p[1],0), f=dlIso(first), l=dlIso(last);
+  out.innerHTML='<div class="rep-hint">Checking...</div>';
+  const isViewer=currentUser&&currentUser.role==='viewer'&&!currentUser.hidden, jobs=[], rows=new Map(), errs=[];
+  for(let d=new Date(first); d<=last; d.setDate(d.getDate()+1)){ if(d.getDay()!==0){ const i=dlIso(d); jobs.push([i,i]); } }
+  const mon=new Date(first); mon.setDate(first.getDate()-((first.getDay()+6)%7));
+  for(let d=new Date(mon); d<=last; d.setDate(d.getDate()+7)){ const e=new Date(d); e.setDate(d.getDate()+5); jobs.push([dlIso(d),dlIso(e)]); }
+  jobs.push([f,l]);
+  const sub=await db.rpc(isViewer?'rr_report_list_submitted_viewer':'rr_report_list_submitted',{p_session:sessionToken,p_facility_type:fac});
+  if(sub.error) errs.push('Submitted list: '+sub.error.message);
+  else (sub.data||[]).filter(r=>r.period_end>=f&&r.period_start<=l).forEach(r=>rows.set(r.id,{r,status:'Submitted'}));
+  if(!isViewer) for(let i=0;i<jobs.length;i+=10){
+    const res=await Promise.all(jobs.slice(i,i+10).map(j=>db.rpc('rr_report_drafts',{p_session:sessionToken,p_facility_type:fac,p_period_start:j[0],p_period_end:j[1]})));
+    res.forEach(x=>{ if(x.error) errs.push(x.error.message); else (x.data||[]).forEach(r=>{ if(!rows.has(r.id)) rows.set(r.id,{r,status:r.status==='submitted'?'Submitted':'Draft'}); }); });
+  }
+  const list=[...rows.values()].sort((a,b)=>a.r.period_start.localeCompare(b.r.period_start)||dlTypeOf(a.r).localeCompare(dlTypeOf(b.r)));
+  const today=hepLocalToday(), have=new Set(list.filter(x=>dlTypeOf(x.r)==='Daily report').map(x=>x.r.period_start));
+  const missing=jobs.filter(j=>j[0]===j[1]&&j[0]<=today&&!have.has(j[0])).map(j=>dlDayName(j[0]).slice(0,3)+' '+j[0].slice(8));
+  const pill=st=>`<span class="fbr-pill" style="background:${st==='Draft'?'#d97706':'#15803d'};color:#fff">${st}</span>`;
+  const trs=list.map(x=>{ const r=x.r, dly=dlTypeOf(r)==='Daily report', who=r.updated_by||r.created_by||r.submitted_by||(r.content&&r.content.prepared_by)||'', at=r.updated_at||r.created_at;
+    return `<tr><td>${dlTypeOf(r)}</td><td>${r.period_start===r.period_end?r.period_start:r.period_start+' to '+r.period_end}</td><td>${pill(x.status)}</td><td>${repEsc(String(who))}</td><td>${at?new Date(at).toLocaleString('en-GB',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}):''}</td><td>${['Daily report','Weekly clinical','Operational','Monthly'].includes(dlTypeOf(r))?`<button type="button" class="btn btn-sm ${x.status==='Draft'&&!dly?'btn-primary':''}" onclick="dlOpenReport('${dlTypeOf(r)}','${fac}','${r.period_start}','${r.period_end}','${r.id}','${x.status}')">${x.status==='Draft'&&!dly?'Open to submit':'Open'}</button>`:''}</td></tr>`; }).join('');
+  out.innerHTML=(errs.length?`<div class="alert alert-info"><div>Some checks failed: ${repEsc(errs.slice(0,3).join('; '))}</div></div>`:'')+
+    `<div class="rep-hint" style="margin:8px 0"><b>${list.length}</b> report${list.length===1?'':'s'} found for ${fac==='truck'?'Mobile Truck':'Kigumo'}, ${mv}${isViewer?' (submitted only)':''}.</div>`+
+    (list.length?`<div class="table-wrapper"><table class="rep-table"><thead><tr><th>Type</th><th>Period</th><th>Status</th><th>Saved by</th><th>Last saved</th><th></th></tr></thead><tbody>${trs}</tbody></table></div>`:'')+
+    `<div class="rep-hint" style="margin-top:8px">${missing.length?'<b>No daily report saved for:</b> '+missing.join(', ')+'.':'Every day up to today has a daily report.'}</div>`;
+}
+function dlWaitFor(test,ms){ return new Promise(res=>{ const t0=Date.now(); (function tick(){ let ok=false; try{ ok=!!test(); }catch(e){} if(ok) return res(true); if(Date.now()-t0>ms) return res(false); setTimeout(tick,150); })(); }); }
+// Open a report found by the trace tool. Drafts open ready to edit, with the report's own Submit button.
+async function dlOpenReport(type,fac,start,end,id,status){
+  if(dlDirty && !(await uiConfirm('You have unsaved changes in this daily report. Leave without saving?'))) return;
+  dlDirty=false;
+  if(type==='Daily report'){ if(fac!==dlFac){ dlFac=fac; dlId=null; } dlDate=start; renderDailyLog(); if(typeof sideSyncReports==='function') sideSyncReports(); window.scrollTo({top:0,behavior:'smooth'}); return; }
+  const cfg={'Weekly clinical':['clinical','rep'],'Operational':['operational','op'],'Monthly':['monthly','mo']}[type];
+  if(!cfg){ uiAlert('This type of report cannot be opened from here.'); return; }
+  const p=cfg[1], loaders={rep:repLoadDraftForCurrentSelection,op:opLoadDraftForCurrentSelection,mo:moLoadDraftForCurrentSelection}, changers={rep:repOnPastReportChange,op:opOnPastReportChange,mo:moOnPastReportChange};
+  sideOpenReport(cfg[0],fac);
+  await new Promise(r=>setTimeout(r,700));
+  if(!(await dlWaitFor(()=>currentTab==='report'||currentTab==='monthlyreport',6000))) return;
+  if(!(await dlWaitFor(()=>document.getElementById(p+'-periodStart')&&document.getElementById(p+'-submitBtn'),8000))){ uiAlert('The report page did not open. Please open it from the menu.'); return; }
+  if(status==='Submitted'){
+    const sel=document.getElementById(p+'-pastReportSelect'), has=()=>[...sel.options].some(o=>o.value===String(id));
+    await dlWaitFor(has,8000);
+    if(has()){ sel.value=String(id); await changers[p](String(id)); } else uiAlert('Could not find that submitted report in the list.');
+  } else {
+    document.getElementById(p+'-periodStart').value=start; document.getElementById(p+'-periodEnd').value=end;
+    await loaders[p]();
+    const b=document.getElementById(p+'-submitBtn'); if(b) b.scrollIntoView({behavior:'smooth',block:'center'});
+  }
+}
 async function repFillFromDaily(){
   const ban=document.getElementById('rep-viewingPastBanner');
   if(ban&&ban.style.display!=='none'){ uiAlert('Go back to the current week first.'); return; }
   const start=document.getElementById('rep-periodStart').value; if(!start){ uiAlert('Set the reporting period first.'); return; }
   const days=dlWeekDates(start);
-  showLoading('Reading daily logs...');
+  showLoading('Reading daily reports...');
   const res=await Promise.all(days.map(d=>dlFetchDay(repFacility,d.iso)));
   hideLoading();
-  const err=res.find(r=>r.error); if(err){ uiAlert('Could not read the daily logs: '+err.error); return; }
+  const err=res.find(r=>r.error); if(err){ uiAlert('Could not read the daily reports: '+err.error); return; }
   const logs=days.map((d,i)=>({name:d.name,iso:d.iso,c:res[i].content})).filter(x=>x.c);
   const fac=repFacility==='truck'?'Mobile Truck':'Kigumo';
-  if(!logs.length){ uiAlert('No daily logs are saved for this week yet. Open Daily Log under '+fac+' in the menu to add them.'); return; }
+  if(!logs.length){ uiAlert('No daily reports are saved for this week yet. Open Daily Report under '+fac+' in the menu to add them.'); return; }
   const missing=days.filter((d,i)=>!res[i].content).map(d=>d.name);
-  if(!(await uiConfirm('Fill this weekly report from '+logs.length+' daily log'+(logs.length===1?'':'s')+'?\n\nThis replaces what is in Outpatients, Staff register and the machines, events and station sections for the days that were logged.'+(missing.length?'\n\nNot logged: '+missing.join(', ')+'.':'')))) return;
+  if(!(await uiConfirm('Fill this weekly report from '+logs.length+' daily report'+(logs.length===1?'':'s')+'?\n\nThis replaces what is in Outpatients, Staff register and the machines, events and station sections for the days that were logged.'+(missing.length?'\n\nNot logged: '+missing.join(', ')+'.':'')))) return;
   const ab=x=>x.name.slice(0,3), join=f=>logs.map(l=>({n:ab(l),t:f(l.c)})).filter(x=>x.t&&String(x.t).trim()).map(x=>x.n+': '+String(x.t).trim()).join('\n');
   const setv=(id,v)=>{ const e=document.getElementById(id); if(e){ e.value=v; if(e.tagName==='TEXTAREA') repAutoGrow(e); } };
   repPopulating=true;
@@ -9726,7 +9812,7 @@ async function repFillFromDaily(){
     }
   } finally { repPopulating=false; }
   repMarkDirty();
-  uiAlert('Filled from '+logs.length+' daily log'+(logs.length===1?'':'s')+(missing.length?'. Not logged: '+missing.join(', ')+'.':'.')+' Check the figures, then save the draft or submit.');
+  uiAlert('Filled from '+logs.length+' daily report'+(logs.length===1?'':'s')+(missing.length?'. Not logged: '+missing.join(', ')+'.':'.')+' Check the figures, then save the draft or submit.');
 }
 function sideOpenReportKind(kind){ // Doctor's Report (no facility)
   if(typeof closeSidebar==='function') closeSidebar();

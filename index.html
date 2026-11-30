@@ -4657,10 +4657,13 @@ async function repLoadDraftForCurrentSelection(){
   repDirty = false;
   repPopulating = false;
   repStartRealtime(repFacility);
+  await weekGateCheck('rep');
 }
 
 // ---------- Save / submit ----------
 async function repSaveReport(status, silent){
+  if(status==='submitted'&&!WEEK_GATE.rep&&await weekAlreadySubmitted('rep')){ uiAlert("This week's report has already been submitted. A week can only be submitted once."); await weekGateCheck('rep'); return; }
+  if(WEEK_GATE.rep){ if(!silent) uiAlert(WEEK_GATE.rep); return; }
   if(facReadOnly(repFacility)){ if(!silent) uiAlert('You have view-only access to the '+facLabel(repFacility)+' reports.'); return; }
   const statusMsg = document.getElementById('rep-statusMsg');
   const periodStart = document.getElementById('rep-periodStart').value;
@@ -4674,7 +4677,7 @@ async function repSaveReport(status, silent){
     p_content: repBuildContent(), p_status: status
   });
   if(!silent) hideLoading();
-  if(result.error){ statusMsg.textContent = (silent?'Autosave failed: ':'Error: ')+result.error.message; statusMsg.classList.remove('dirty','saved'); return; }
+  if(result.error){ statusMsg.textContent = (silent?'Autosave failed: ':'Error: ')+(/duplicate|unique/i.test(result.error.message)?"This week's report has already been submitted.":result.error.message); statusMsg.classList.remove('dirty','saved'); return; }
   if(result.data){ repDraftId = result.data.id; repLastLocalSaveIso = result.data.updated_at; }
   repDirty = false;
   const now = new Date();
@@ -4685,7 +4688,7 @@ async function repSaveReport(status, silent){
     statusMsg.textContent = 'Report submitted for the week.';
     statusMsg.classList.remove('dirty','saved');
   }
-  if(status==='submitted') await repPopulatePastReportsDropdown();
+  if(status==='submitted'){ await repPopulatePastReportsDropdown(); await weekGateCheck('rep'); }
 }
 
 // ---------- Past submitted reports ----------
@@ -5588,10 +5591,13 @@ async function opLoadDraftForCurrentSelection(){
   repDirty = false;
   repPopulating = false;
   repStartRealtime(opFacility);
+  await weekGateCheck('op');
 }
 
 // ---------- Save / submit ----------
 async function opSaveReport(status, silent){
+  if(status==='submitted'&&!WEEK_GATE.op&&await weekAlreadySubmitted('op')){ uiAlert("This week's report has already been submitted. A week can only be submitted once."); await weekGateCheck('op'); return; }
+  if(WEEK_GATE.op){ if(!silent) uiAlert(WEEK_GATE.op); return; }
   if(facReadOnly(opFacility)){ if(!silent) uiAlert('You have view-only access to the '+facLabel(opFacility)+' reports.'); return; }
   const statusMsg = document.getElementById('op-statusMsg');
   const periodStart = document.getElementById('op-periodStart').value;
@@ -5605,7 +5611,7 @@ async function opSaveReport(status, silent){
     p_content: opBuildContent(), p_status: status
   });
   if(!silent) hideLoading();
-  if(result.error){ statusMsg.textContent = (silent?'Autosave failed: ':'Error: ')+result.error.message; statusMsg.classList.remove('dirty','saved'); return; }
+  if(result.error){ statusMsg.textContent = (silent?'Autosave failed: ':'Error: ')+(/duplicate|unique/i.test(result.error.message)?"This week's report has already been submitted.":result.error.message); statusMsg.classList.remove('dirty','saved'); return; }
   if(result.data){ opDraftId = result.data.id; repLastLocalSaveIso = result.data.updated_at; }
   repDirty = false;
   const now = new Date();
@@ -5616,7 +5622,7 @@ async function opSaveReport(status, silent){
     statusMsg.textContent = 'Report submitted for the week.';
     statusMsg.classList.remove('dirty','saved');
   }
-  if(status==='submitted') await opPopulatePastReportsDropdown();
+  if(status==='submitted'){ await opPopulatePastReportsDropdown(); await weekGateCheck('op'); }
 }
 
 // ---------- Past submitted reports ----------
@@ -9715,6 +9721,66 @@ render=async function(){
   return _dlOrigRender();
 };
 // ---- Weekly Clinical Report: collect the week's Daily Reports into the form ----
+// ---- Rule: this week's report cannot be started until last week's has been submitted ----
+const WEEK_GATE={rep:false,op:false};
+async function weekGateCheck(p){
+  WEEK_GATE[p]=false;
+  const old=document.getElementById(p+'-gateBanner'); if(old) old.remove();
+  const sEl=document.getElementById(p+'-periodStart'); if(!sEl||!sEl.value) return;
+  const fac=p==='rep'?repFacility:opFacility, start=sEl.value;
+  const {data,error}=await db.rpc('rr_report_list_submitted',{p_session:sessionToken,p_facility_type:fac});
+  if(error||!data) return;                                   // if the list cannot be read, do not block
+  const T=['operational','doctor_weekly','monthly_clinical','daily_clinical'];
+  const mine=data.filter(r=>p==='op'?(r.content&&r.content.report_type==='operational'):(!r.content||!T.includes(r.content.report_type)));
+  const ps=new Date(dlParse(start)); ps.setDate(ps.getDate()-7);
+  const prevStart=dlIso(ps), prevEnd=(()=>{ const e=new Date(dlParse(start)); e.setDate(e.getDate()-1); return dlIso(e); })();
+  const endV=(document.getElementById(p+'-periodEnd')||{}).value||start;
+  const dup=mine.find(r=>r.period_start<=endV&&r.period_end>=start);
+  if(dup){
+    WEEK_GATE[p]="This week's report has already been submitted. A week can only be submitted once.";
+    (p==='rep'?repSetFormEditable:opSetFormEditable)(false);
+    ['periodStart','periodEnd'].forEach(k=>{ const e=document.getElementById(p+'-'+k); if(e) e.disabled=false; });
+    const d2=document.createElement('div'); d2.id=p+'-gateBanner'; d2.className='alert alert-info'; d2.style.cssText='border-left:6px solid #15803d;display:block';
+    d2.innerHTML=`<b><i class="ti ti-circle-check"></i> This week's report has already been submitted.</b><div style="margin:4px 0 8px">${dup.period_start} to ${dup.period_end}. A week can only be submitted once, so this form is locked.</div><button type="button" class="btn btn-primary" onclick="weekGateView('${p}','${dup.id}')">View submitted report</button>`;
+    const b2=document.getElementById(p+'-viewingPastBanner'); if(b2&&b2.parentNode) b2.parentNode.insertBefore(d2,b2);
+    return;
+  }
+  const hasPrev=mine.some(r=>r.period_start<=prevEnd&&r.period_end>=prevStart);
+  const hasHistory=mine.some(r=>r.period_end<start);        // the very first report of a facility is never blocked
+  if(hasPrev||!hasHistory) return;
+  WEEK_GATE[p]="Last week's report has not been submitted. Submit it before saving this week's report.";
+  (p==='rep'?repSetFormEditable:opSetFormEditable)(false);
+  ['periodStart','periodEnd'].forEach(k=>{ const e=document.getElementById(p+'-'+k); if(e) e.disabled=false; });
+  const lastEnd=new Date(ps); lastEnd.setDate(ps.getDate()+5);
+  const isAdmin=currentUser&&(currentUser.role==='admin'||currentUser.hidden);
+  const div=document.createElement('div'); div.id=p+'-gateBanner'; div.className='alert alert-info';
+  div.style.cssText='border-left:6px solid #dc2626;display:block';
+  div.innerHTML=`<b><i class="ti ti-lock"></i> You can't start this week's report yet.</b><div style="margin:4px 0 8px">The ${p==='op'?'operational':'clinical'} report for ${prevStart} to ${dlIso(lastEnd)} was not submitted. Submit it first, then come back to this week.</div><button type="button" class="btn btn-primary" onclick="weekGateOpenPrev('${p}','${prevStart}','${dlIso(lastEnd)}')">Open last week's report</button>${isAdmin?` <button type="button" class="btn" onclick="weekGateAllow('${p}')">Continue anyway (admin)</button>`:''}`;
+  const ban=document.getElementById(p+'-viewingPastBanner'); if(ban&&ban.parentNode) ban.parentNode.insertBefore(div,ban);
+}
+async function weekGateView(p,id){
+  const sel=document.getElementById(p+'-pastReportSelect'); if(!sel) return;
+  await dlWaitFor(()=>[...sel.options].some(o=>o.value===String(id)),4000);
+  if(![...sel.options].some(o=>o.value===String(id))){ uiAlert('Could not find that report in the Past reports list.'); return; }
+  sel.value=String(id); await (p==='rep'?repOnPastReportChange:opOnPastReportChange)(String(id));
+}
+// true when a submitted report already covers the dates on screen
+async function weekAlreadySubmitted(p){
+  const fac=p==='rep'?repFacility:opFacility, s0=document.getElementById(p+'-periodStart').value, e0=document.getElementById(p+'-periodEnd').value||s0;
+  const {data,error}=await db.rpc('rr_report_list_submitted',{p_session:sessionToken,p_facility_type:fac});
+  if(error||!data) return false;
+  const T=['operational','doctor_weekly','monthly_clinical','daily_clinical'];
+  return data.some(r=>(p==='op'?(r.content&&r.content.report_type==='operational'):(!r.content||!T.includes(r.content.report_type)))&&r.period_start<=e0&&r.period_end>=s0);
+}
+async function weekGateOpenPrev(p,a,b){
+  document.getElementById(p+'-periodStart').value=a; document.getElementById(p+'-periodEnd').value=b;
+  await (p==='rep'?repLoadDraftForCurrentSelection:opLoadDraftForCurrentSelection)();
+}
+async function weekGateAllow(p){
+  if(!(await uiConfirm("Allow work on this week even though last week's report was not submitted?"))) return;
+  WEEK_GATE[p]=false; const b=document.getElementById(p+'-gateBanner'); if(b) b.remove();
+  (p==='rep'?repSetFormEditable:opSetFormEditable)(true);
+}
 function dlTypeOf(r){ const t=r.content&&r.content.report_type; return t==='daily_clinical'?'Daily report':t==='operational'?'Operational':t==='monthly_clinical'?'Monthly':t==='doctor_weekly'?"Doctor's":'Weekly clinical'; }
 async function dlTrace(){
   const out=document.getElementById('dl-traceOut'), mv=document.getElementById('dl-traceMonth').value, fac=document.getElementById('dl-traceFac').value;

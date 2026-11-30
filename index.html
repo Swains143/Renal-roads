@@ -4664,6 +4664,7 @@ async function repLoadDraftForCurrentSelection(){
 async function repSaveReport(status, silent){
   if(status==='submitted'&&!WEEK_GATE.rep&&await weekAlreadySubmitted('rep')){ uiAlert("This week's report has already been submitted. A week can only be submitted once."); await weekGateCheck('rep'); return; }
   if(WEEK_GATE.rep){ if(!silent) uiAlert(WEEK_GATE.rep); return; }
+  if(status==='submitted'&&blankBlocked('clinical',repBuildContent())) return;
   if(facReadOnly(repFacility)){ if(!silent) uiAlert('You have view-only access to the '+facLabel(repFacility)+' reports.'); return; }
   const statusMsg = document.getElementById('rep-statusMsg');
   const periodStart = document.getElementById('rep-periodStart').value;
@@ -5170,6 +5171,7 @@ async function moLoadDraftForCurrentSelection(){
 
 // ---------- Save / submit ----------
 async function moSaveReport(status, silent){
+  if(status==='submitted'&&blankBlocked('monthly',moBuildContent())) return;
   if(facReadOnly(moFacility)){ if(!silent) uiAlert('You have view-only access to the '+facLabel(moFacility)+' reports.'); return; }
   const statusMsg = document.getElementById('mo-statusMsg');
   const periodStart = document.getElementById('mo-periodStart').value;
@@ -5598,6 +5600,7 @@ async function opLoadDraftForCurrentSelection(){
 async function opSaveReport(status, silent){
   if(status==='submitted'&&!WEEK_GATE.op&&await weekAlreadySubmitted('op')){ uiAlert("This week's report has already been submitted. A week can only be submitted once."); await weekGateCheck('op'); return; }
   if(WEEK_GATE.op){ if(!silent) uiAlert(WEEK_GATE.op); return; }
+  if(status==='submitted'&&blankBlocked('operational',opBuildContent())) return;
   if(facReadOnly(opFacility)){ if(!silent) uiAlert('You have view-only access to the '+facLabel(opFacility)+' reports.'); return; }
   const statusMsg = document.getElementById('op-statusMsg');
   const periodStart = document.getElementById('op-periodStart').value;
@@ -6040,6 +6043,7 @@ async function docLoadDraftForCurrentSelection(){
 }
 
 async function docSaveReport(status, silent){
+  if(status==='submitted'&&blankBlocked('doctor',docBuildContent())) return;
   const statusMsg = document.getElementById('doc-statusMsg');
   const periodStart = document.getElementById('doc-periodStart').value;
   const periodEnd = document.getElementById('doc-periodEnd').value;
@@ -9781,6 +9785,24 @@ async function weekGateAllow(p){
   WEEK_GATE[p]=false; const b=document.getElementById(p+'-gateBanner'); if(b) b.remove();
   (p==='rep'?repSetFormEditable:opSetFormEditable)(true);
 }
+// ---- Rule: a blank report cannot be submitted ----
+const BLANK_IGNORE=new Set(['report_type','facility_type','prepared_by','clinician_name','designation','reporting_units','heparin_usage','reverse_rinse_last_date','all_functional']);
+const BLANK_BOOL=new Set(['issues','maintenance_required','out_of_service']);
+function reportHasData(v,key){
+  if(v==null) return false;
+  if(Array.isArray(v)) return v.some(x=>reportHasData(x,key));
+  if(typeof v==='object') return Object.entries(v).some(([k,x])=>!BLANK_IGNORE.has(k)&&reportHasData(x,k));
+  if(typeof v==='boolean') return v&&BLANK_BOOL.has(key);
+  if(typeof v==='number') return v!==0&&!isNaN(v);
+  const t=String(v).trim(); return t!==''&&t!=='0';
+}
+const BLANK_MSG={
+  clinical:"This report is blank. Enter the week's outpatients, patient events, staff register or remarks before submitting.",
+  operational:"This report has nothing filled in. Mark any issue, or add a remark (for example \"No issues this week\"), before submitting.",
+  monthly:"This monthly report has no figures. Recalculate from the weekly reports, or enter the totals, before submitting.",
+  doctor:"This report is blank. Enter this week's figures before submitting."
+};
+function blankBlocked(kind,content,silent){ if(reportHasData(content)) return false; if(!silent) uiAlert(BLANK_MSG[kind]); return true; }
 function dlTypeOf(r){ const t=r.content&&r.content.report_type; return t==='daily_clinical'?'Daily report':t==='operational'?'Operational':t==='monthly_clinical'?'Monthly':t==='doctor_weekly'?"Doctor's":'Weekly clinical'; }
 async function dlTrace(){
   const out=document.getElementById('dl-traceOut'), mv=document.getElementById('dl-traceMonth').value, fac=document.getElementById('dl-traceFac').value;
@@ -9804,11 +9826,41 @@ async function dlTrace(){
   const missing=jobs.filter(j=>j[0]===j[1]&&j[0]<=today&&!have.has(j[0])).map(j=>dlDayName(j[0]).slice(0,3)+' '+j[0].slice(8));
   const pill=st=>`<span class="fbr-pill" style="background:${st==='Draft'?'#d97706':'#15803d'};color:#fff">${st}</span>`;
   const trs=list.map(x=>{ const r=x.r, dly=dlTypeOf(r)==='Daily report', who=r.updated_by||r.created_by||r.submitted_by||(r.content&&r.content.prepared_by)||'', at=r.updated_at||r.created_at;
-    return `<tr><td>${dlTypeOf(r)}</td><td>${r.period_start===r.period_end?r.period_start:r.period_start+' to '+r.period_end}</td><td>${pill(x.status)}</td><td>${repEsc(String(who))}</td><td>${at?new Date(at).toLocaleString('en-GB',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}):''}</td><td>${['Daily report','Weekly clinical','Operational','Monthly'].includes(dlTypeOf(r))?`<button type="button" class="btn btn-sm ${x.status==='Draft'&&!dly?'btn-primary':''}" onclick="dlOpenReport('${dlTypeOf(r)}','${fac}','${r.period_start}','${r.period_end}','${r.id}','${x.status}')">${x.status==='Draft'&&!dly?'Open to submit':'Open'}</button>`:''}</td></tr>`; }).join('');
+    return `<tr><td>${dlTypeOf(r)}</td><td>${r.period_start===r.period_end?r.period_start:r.period_start+' to '+r.period_end}</td><td>${pill(x.status)}</td><td>${repEsc(String(who))}</td><td>${at?new Date(at).toLocaleString('en-GB',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}):''}</td><td>${['Daily report','Weekly clinical','Operational','Monthly'].includes(dlTypeOf(r))?`<button type="button" class="btn btn-sm ${x.status==='Draft'&&!dly?'btn-primary':''}" onclick="dlOpenReport('${dlTypeOf(r)}','${fac}','${r.period_start}','${r.period_end}','${r.id}','${x.status}')">${x.status==='Draft'&&!dly?'Open to submit':'Open'}</button>`:''}${currentUser&&currentUser.hidden?` <button type="button" class="btn btn-sm" style="color:#b91c1c" onclick="dlDeleteReport('${r.id}','${dlTypeOf(r)}','${r.period_start}','${r.period_end}','${fac}')">Delete</button>`:''}</td></tr>`; }).join('');
   out.innerHTML=(errs.length?`<div class="alert alert-info"><div>Some checks failed: ${repEsc(errs.slice(0,3).join('; '))}</div></div>`:'')+
     `<div class="rep-hint" style="margin:8px 0"><b>${list.length}</b> report${list.length===1?'':'s'} found for ${fac==='truck'?'Mobile Truck':'Kigumo'}, ${mv}${isViewer?' (submitted only)':''}.</div>`+
     (list.length?`<div class="table-wrapper"><table class="rep-table"><thead><tr><th>Type</th><th>Period</th><th>Status</th><th>Saved by</th><th>Last saved</th><th></th></tr></thead><tbody>${trs}</tbody></table></div>`:'')+
     `<div class="rep-hint" style="margin-top:8px">${missing.length?'<b>No daily report saved for:</b> '+missing.join(', ')+'.':'Every day up to today has a daily report.'}</div>`;
+  if(currentUser&&currentUser.hidden) out.insertAdjacentHTML('beforeend',await dlDeletedHtml());
+}
+// ---- Super admin: delete a report (reason required, kept on record) and restore it ----
+async function dlDeleteReport(id,type,start,end,fac){
+  if(!(currentUser&&currentUser.hidden)){ uiAlert('Only the super admin can delete a report.'); return; }
+  const label=type+' report, '+(fac==='truck'?'Mobile Truck':'Kigumo')+', '+start+(end!==start?' to '+end:'');
+  if(!(await uiConfirm('Delete this '+label+'?\n\nIt moves to the deleted-reports list and can be restored. If it was submitted, the Monthly Report totals and the "last week must be submitted" check will change.'))) return;
+  const reason=await uiPrompt('Reason for deleting (required, kept on record):','');
+  if(reason==null) return;
+  if(reason.trim().length<5){ uiAlert('Please give a reason of at least 5 characters.'); return; }
+  showLoading('Deleting report...');
+  const {error}=await db.rpc('rr_report_delete',{p_session:sessionToken,p_id:id,p_reason:reason.trim()});
+  hideLoading();
+  if(error){ uiAlert(/does not exist|schema cache/i.test(error.message)?'Run report_delete.sql in the Supabase SQL Editor first.':'Could not delete: '+error.message); return; }
+  if(type==='Daily report'&&start===dlDate){ dlId=null; dlWeek[start]={id:null,content:null}; dlRenderStrip(); }
+  await dlTrace();
+}
+async function dlDeletedHtml(){
+  const {data,error}=await db.rpc('rr_report_deleted_list',{p_session:sessionToken});
+  if(error) return `<div class="rep-hint" style="margin-top:12px">Deleted reports are not set up yet. Run report_delete.sql in the Supabase SQL Editor to turn on delete and restore.</div>`;
+  const rows=(data||[]).map(d=>`<tr><td>${repEsc(d.report_type)}</td><td>${d.facility_type==='truck'?'Mobile Truck':d.facility_type==='kigumo'?'Kigumo':repEsc(d.facility_type)}</td><td>${d.period_start===d.period_end?d.period_start:d.period_start+' to '+d.period_end}</td><td>${repEsc(d.status)}</td><td>${repEsc(d.deleted_by||'')}<br><span class="fbr-low">${new Date(d.deleted_at).toLocaleString('en-GB',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})}</span></td><td style="max-width:260px">${repEsc(d.reason||'')}</td><td>${d.restored_at?'<span class="fbr-low">Restored by '+repEsc(d.restored_by||'')+'</span>':`<button type="button" class="btn btn-sm btn-primary" onclick="dlRestoreReport('${d.id}')">Restore</button>`}</td></tr>`).join('');
+  return `<h3 style="margin:16px 0 6px;font-size:15px">Deleted reports (super admin only)</h3>`+(rows?`<div class="table-wrapper"><table class="rep-table"><thead><tr><th>Type</th><th>Facility</th><th>Period</th><th>Was</th><th>Deleted by</th><th>Reason</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>`:`<div class="rep-hint">No reports have been deleted.</div>`);
+}
+async function dlRestoreReport(id){
+  if(!(await uiConfirm('Restore this report to its original facility and period?'))) return;
+  showLoading('Restoring report...');
+  const {error}=await db.rpc('rr_report_restore',{p_session:sessionToken,p_id:id});
+  hideLoading();
+  if(error){ uiAlert('Could not restore: '+error.message); return; }
+  await dlTrace();
 }
 function dlWaitFor(test,ms){ return new Promise(res=>{ const t0=Date.now(); (function tick(){ let ok=false; try{ ok=!!test(); }catch(e){} if(ok) return res(true); if(Date.now()-t0>ms) return res(false); setTimeout(tick,150); })(); }); }
 // Open a report found by the trace tool. Drafts open ready to edit, with the report's own Submit button.

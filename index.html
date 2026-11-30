@@ -9765,6 +9765,7 @@ function dlCollect(){
   return c;
 }
 async function dlSave(silent){
+  if(dlDate>hepLocalToday()){ if(!silent) uiAlert('That day has not come yet. A daily report can only be filled in on the day itself or after it.'); return false; }
   if(DL_GATE){ if(!silent) uiAlert(DL_GATE); return false; }
   if(!dlDayName(dlDate)||!dlEditable) return false;
   const m=document.getElementById('dl-status');
@@ -9779,6 +9780,7 @@ async function dlSave(silent){
   return true;
 }
 async function dlGoto(iso){
+  if(iso>hepLocalToday()){ uiAlert('That day has not come yet. A daily report can only be filled in on the day itself or after it.'); renderDailyLog(); return; }
   if(dlDirty && !(await uiConfirm('You have unsaved changes for this day. Leave without saving?'))) return;
   dlDirty=false; dlDate=iso; renderDailyLog();
 }
@@ -9791,9 +9793,9 @@ function dlRenderStrip(){
   const host=document.getElementById('dl-strip'); if(!host) return;
   let total=0, n=0;
   const chips=dlWeekDates(dlDate).map(d=>{
-    const c=(dlWeek[d.iso]||{}).content, on=d.iso===dlDate, a=c&&c.attended!==''&&c.attended!=null?Number(c.attended):null;
+    const c=(dlWeek[d.iso]||{}).content, fut=d.iso>hepLocalToday(), on=d.iso===dlDate, a=c&&c.attended!==''&&c.attended!=null?Number(c.attended):null;
     if(c){ n++; total+=a||0; }
-    return `<button type="button" class="btn${on?' btn-primary':''}" style="padding:6px 10px;font-size:12.5px" onclick="dlGoto('${d.iso}')">${d.name.slice(0,3)} ${d.iso.slice(8)}<br>${c?'\u2713 '+(a==null?'logged':a+' attended'):'not logged'}</button>`;
+    return `<button type="button" class="btn${on?' btn-primary':''}" style="padding:6px 10px;font-size:12.5px${fut?';opacity:.5;cursor:not-allowed':''}" ${fut?'disabled':''} onclick="dlGoto('${d.iso}')">${d.name.slice(0,3)} ${d.iso.slice(8)}<br>${fut?'upcoming':c?'\u2713 '+(a==null?'logged':a+' attended'):'not logged'}</button>`;
   }).join('');
   host.innerHTML=`<div style="display:flex;gap:6px;flex-wrap:wrap">${chips}</div><div class="rep-hint" style="margin:8px 0 0">${n} of 6 days logged this week \u00b7 ${total} patients attended so far. The weekly report collects these automatically.</div>`;
 }
@@ -9806,7 +9808,7 @@ async function renderDailyLog(){
   const head=`<div class="rep-card" style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:14px"><div><h2 style="margin-bottom:2px">Daily Report</h2><div class="rep-hint" style="margin-bottom:0">Fill this each day. The Weekly Clinical Report collects the days automatically.</div></div><span class="rep-fac-pill">${pill}</span></div>`;
   if(bad){ mc.innerHTML=`<div class="rep-page facility-${dlFac}">${head}<div class="alert alert-info"><i class="ti ti-info-circle"></i><div>Could not load daily reports: ${repEsc(bad.error)}</div></div></div>`; return; }
   const cur=dlWeek[dlDate]||{}, c=cur.content||{}; dlId=cur.id||null; dlDirty=false;
-  dlEditable=!(currentUser&&currentUser.role==='viewer')&&!facReadOnly(dlFac);
+  dlEditable=!(currentUser&&currentUser.role==='viewer')&&!facReadOnly(dlFac)&&!(dlDate>today);   // a day that has not come yet cannot be filled in
   const sunday=!dlDayName(dlDate), ev=c.events||{}, st=c.staff||{}, kg=c.kigumo||{}, tk=c.truck||{}, stn=tk.stations||{}, inp=c.inpatients||{};
   const fld=(id,label,val,type)=>`<div class="rep-field"><label>${label}</label><input type="${type||'text'}" ${type==='number'?'min="0" step="1"':''} id="dl-${id}" value="${repEsc(val==null?'':val)}" oninput="dlMarkDirty()"></div>`;
   const ta=(id,label,val)=>`<div class="rep-field"><label>${label}</label><textarea id="dl-${id}" rows="5" style="min-height:120px;resize:vertical" oninput="dlMarkDirty();repAutoGrow(this)">${repEsc(val||'')}</textarea></div>`;
@@ -9844,6 +9846,7 @@ async function renderDailyLog(){
   (inp.details||[]).forEach(r=>dlAddInp(r));
   dlRenderStrip();
   if(!dlEditable) mc.querySelectorAll('.dl-form input,.dl-form textarea,.dl-form .rep-yn button,.dl-form .rep-add-row,.dl-form .rep-remove-btn').forEach(e=>{ e.disabled=true; });
+  if(dlDate>today){ const f=mc.querySelector('.dl-form'); if(f&&f.parentNode){ const b=document.createElement('div'); b.className='alert alert-info'; b.style.cssText='border-left:6px solid #d97706;display:block'; b.innerHTML='<b><i class="ti ti-calendar-time"></i> This day has not come yet.</b><div style="margin:4px 0 8px">A daily report can only be filled in on the day itself or after it. Go to today to continue.</div><button type="button" class="btn btn-primary" onclick="dlGoto(\''+today+'\')">Go to today</button>'; f.parentNode.insertBefore(b,f); } }
   await dlGateCheck();
   if(!dlTimer) dlTimer=setInterval(()=>{ if(currentTab==='dailylog'&&dlDirty&&dlEditable) dlSave(true); },45000);
 }

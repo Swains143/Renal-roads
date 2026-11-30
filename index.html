@@ -4325,6 +4325,7 @@ async function renderClinicalReport(){
       <button type="button" class="btn" id="rep-exportBtn" onclick="repExportPrint()"><i class="ti ti-printer"></i> Export / Print</button>
       <button type="button" class="btn" id="rep-saveDraftBtn" onclick="repSaveReport('draft')"><i class="ti ti-device-floppy"></i> Save draft</button>
       <button type="button" class="btn btn-primary" id="rep-submitBtn" onclick="repSaveReport('submitted')"><i class="ti ti-send"></i> Submit report</button>
+      <button type="button" class="btn" id="rep-deleteBtn" style="color:#b91c1c;${currentUser&&currentUser.hidden?'':'display:none'}" onclick="repDeleteCurrent('rep')"><i class="ti ti-trash"></i> Delete report</button>
     </div>
 
     <div id="rep-printArea"></div>
@@ -5422,6 +5423,7 @@ async function renderOperationalReport(){
       <button type="button" class="btn" id="op-exportBtn" onclick="opExportPrint()"><i class="ti ti-printer"></i> Export / Print</button>
       <button type="button" class="btn" id="op-saveDraftBtn" onclick="opSaveReport('draft')"><i class="ti ti-device-floppy"></i> Save draft</button>
       <button type="button" class="btn btn-primary" id="op-submitBtn" onclick="opSaveReport('submitted')"><i class="ti ti-send"></i> Submit report</button>
+      <button type="button" class="btn" id="op-deleteBtn" style="color:#b91c1c;${currentUser&&currentUser.hidden?'':'display:none'}" onclick="repDeleteCurrent('op')"><i class="ti ti-trash"></i> Delete report</button>
     </div>
 
     <div id="op-printArea"></div>
@@ -9846,7 +9848,23 @@ async function dlDeleteReport(id,type,start,end,fac){
   hideLoading();
   if(error){ uiAlert(/does not exist|schema cache/i.test(error.message)?'Run report_delete.sql in the Supabase SQL Editor first.':'Could not delete: '+error.message); return; }
   if(type==='Daily report'&&start===dlDate){ dlId=null; dlWeek[start]={id:null,content:null}; dlRenderStrip(); }
-  await dlTrace();
+  if(document.getElementById('dl-traceOut')) await dlTrace();
+  return true;
+}
+// Delete the report on screen from the Clinical or Operational report page (super admin only)
+async function repDeleteCurrent(p){
+  if(!(currentUser&&currentUser.hidden)){ uiAlert('Only the super admin can delete a report.'); return; }
+  const sel=document.getElementById(p+'-pastReportSelect'), pv=sel&&sel.value&&!String(sel.value).startsWith('draft|')?sel.value:null;
+  const id=pv||(p==='rep'?repDraftId:opDraftId);
+  if(!id){ uiAlert('Nothing is saved for these dates yet, so there is nothing to delete.'); return; }
+  const fac=p==='rep'?repFacility:opFacility, a=document.getElementById(p+'-periodStart').value, b=document.getElementById(p+'-periodEnd').value;
+  if(!(await dlDeleteReport(id,p==='rep'?'Weekly clinical':'Operational',a,b,fac))) return;
+  if(sel) sel.value='';
+  const ban=document.getElementById(p+'-viewingPastBanner'), back=document.getElementById(p+'-backToCurrentBtn');
+  if(ban) ban.style.display='none'; if(back) back.style.display='none';
+  (p==='rep'?repSetFormEditable:opSetFormEditable)(true);
+  await (p==='rep'?repLoadDraftForCurrentSelection:opLoadDraftForCurrentSelection)();
+  await (p==='rep'?repPopulatePastReportsDropdown:opPopulatePastReportsDropdown)();
 }
 async function dlDeletedHtml(){
   const {data,error}=await db.rpc('rr_report_deleted_list',{p_session:sessionToken});

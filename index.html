@@ -10092,6 +10092,7 @@ render=async function(){
 const WEEK_GATE={rep:false,op:false};
 async function weekGateCheck(p){
   WEEK_GATE[p]=false;
+  { const sb0=document.getElementById(p+'-submitBtn'); if(sb0){ sb0.style.opacity=''; sb0.title=''; } }
   const old=document.getElementById(p+'-gateBanner'); if(old) old.remove();
   const sEl=document.getElementById(p+'-periodStart'); if(!sEl||!sEl.value) return;
   const fac=p==='rep'?repFacility:opFacility, start=sEl.value;
@@ -10115,8 +10116,10 @@ async function weekGateCheck(p){
   const hasPrev=mine.some(r=>r.period_start<=prevEnd&&r.period_end>=prevStart);
   const hasHistory=mine.some(r=>r.period_end<start);        // the very first report of a facility is never blocked
   if(hasPrev||!hasHistory) return;
-  WEEK_GATE[p]="Last week's report has not been submitted. Submit it before saving this week's report.";
+  const _le=new Date(ps); _le.setDate(ps.getDate()+5);
+  WEEK_GATE[p]="The report for the week before this one ("+prevStart+" to "+dlIso(_le)+") has not been submitted. Submit that week first (use the red \"Open last week's report\" button above the form), then come back to this one.";
   (p==='rep'?repSetFormEditable:opSetFormEditable)(false);
+  { const sb=document.getElementById(p+'-submitBtn'); if(sb){ sb.disabled=false; sb.style.opacity='.55'; sb.title='Locked: an earlier week has not been submitted'; } }   // clickable, so it explains why instead of doing nothing
   ['periodStart','periodEnd'].forEach(k=>{ const e=document.getElementById(p+'-'+k); if(e) e.disabled=false; });
   const lastEnd=new Date(ps); lastEnd.setDate(ps.getDate()+5);
   const isAdmin=currentUser&&(currentUser.role==='admin'||currentUser.hidden);
@@ -10147,6 +10150,7 @@ async function weekGateAllow(p){
   if(!(await uiConfirm("Allow work on this week even though last week's report was not submitted?"))) return;
   WEEK_GATE[p]=false; const b=document.getElementById(p+'-gateBanner'); if(b) b.remove();
   (p==='rep'?repSetFormEditable:opSetFormEditable)(true);
+  { const sb=document.getElementById(p+'-submitBtn'); if(sb){ sb.style.opacity=''; sb.title=''; } }
 }
 
 // ---- Rule (extended): Daily Reports and the Doctor's Report follow the same "last week must be submitted first" rule ----
@@ -11391,6 +11395,31 @@ async function adAlerts(live,rep){
   AD.tiles=act;
   el.innerHTML=(act.length?act.map((t,i)=>`<div class="ad-tile ${t.tone}" role="button" tabindex="0" onclick="adOpenTile(${i})" onkeydown="if(event.key==='Enter')adOpenTile(${i})"><div class="n">${t.n}</div><div class="l"><i class="ti ${t.icon}"></i> ${repEsc(t.label)}</div></div>`).join(''):'<div class="ad-tile ok" style="grid-column:1/-1;cursor:default"><div class="l" style="font-size:14px">🎉 Nothing needs attention right now.</div></div>')+(act.length&&clear.length?`<div class="ad-tile ok" style="cursor:default"><div class="n">${clear.length}</div><div class="l">checks all clear</div></div>`:'');
 }
+</script>
+<script id="rr-submit-feedback">
+/* Makes report Save/Submit failures visible. Before this, errors from the database or a missing period were only
+   written to a small status line under the buttons (easy to miss), so Submit looked like it did nothing. */
+(function(){
+  ['rep','op','doc','mo'].forEach(function(p){
+    var k=p+'SaveReport', orig=window[k];
+    if(typeof orig!=='function') return;
+    window[k]=async function(status,silent){
+      var el=document.getElementById(p+'-statusMsg'), before=el?el.textContent:'';
+      try{
+        var r=await orig.apply(this,arguments);
+        if(!silent && el){
+          var t=(el.textContent||'').trim();
+          if(/^(Error:|Please set the reporting period)/.test(t)) await uiAlert((status==='submitted'?'The report was NOT submitted.\n\n':'The draft was NOT saved.\n\n')+t);
+        }
+        return r;
+      }catch(e){
+        try{hideLoading();}catch(_){}
+        console.error(k,e);
+        if(!silent) uiAlert((status==='submitted'?'The report was NOT submitted.\n\n':'The draft was NOT saved.\n\n')+((e&&e.message)||e)+'\n\nCheck your internet connection or sign in again, then retry.');
+      }
+    };
+  });
+})();
 </script>
 </body>
 </html>

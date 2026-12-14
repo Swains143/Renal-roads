@@ -3039,6 +3039,11 @@ function fbEnsureCss(){
 .fbr-meta{font-size:12px;color:var(--text3,#6b7280);margin-bottom:4px;display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 .fbr-pill{border-radius:999px;padding:1px 8px;font-size:11.5px;font-weight:700;background:rgba(127,127,127,.18)}
 .fbr-note{font-size:12.5px;color:var(--text3,#6b7280);margin-top:8px}
+.fbr-tabs{display:flex;gap:4px;overflow-x:auto;border-bottom:2px solid var(--border,#e5e7eb);margin:8px 0 14px;-webkit-overflow-scrolling:touch}
+.fbr-tabs button{border:0;background:none;padding:10px 14px;font:inherit;font-weight:700;font-size:13.5px;color:var(--text3,#6b7280);cursor:pointer;border-bottom:3px solid transparent;margin-bottom:-2px;white-space:nowrap}
+.fbr-tabs button:hover{color:inherit}
+.fbr-tabs button.on{color:inherit;border-bottom-color:#8CC63F}
+.fbo-pane[hidden]{display:none}
 .fbo-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:12px;margin-bottom:8px}
 .fbo-card{border:1px solid var(--border,#e5e7eb);border-radius:14px;padding:14px 16px;background:rgba(127,127,127,.06)}
 .fbo-hero{background:linear-gradient(145deg,#1B1A63,#13124B);color:#fff;border-color:rgba(140,198,63,.4);box-shadow:0 8px 24px rgba(19,18,75,.25)}
@@ -3101,7 +3106,7 @@ async function fbRenderResults(host){
   host.innerHTML=ctl+'<div style="color:var(--text3,#6b7280)">Loading…</div>';
   const a={p_session:sessionToken,p_site:FBV.site,p_year:FBV.year,p_quarter:FBV.quarter};
   const otherSite=FBV.site==='kigumo'?'truck':'kigumo';
-  const [r,c,ug,orr,rf]=await Promise.all([db.rpc('rr_feedback_results',a),db.rpc('rr_feedback_comments',a),db.rpc('rr_feedback_urgent_list',{p_session:sessionToken,p_site:FBV.site}),db.rpc('rr_feedback_results',Object.assign({},a,{p_site:otherSite})),db.rpc('rr_feedback_refs',a)]);
+  const [r,c,ug,orr,rf,ac]=await Promise.all([db.rpc('rr_feedback_results',a),db.rpc('rr_feedback_comments',a),db.rpc('rr_feedback_urgent_list',{p_session:sessionToken,p_site:FBV.site}),db.rpc('rr_feedback_results',Object.assign({},a,{p_site:otherSite})),db.rpc('rr_feedback_refs',a),db.rpc('rr_feedback_actions_list',a)]);
   if(my!==FBV.tok) return;     // the filters changed while loading
   FBV.refMap=null; if(rf&&!rf.error&&Array.isArray(rf.data)){ FBV.refMap={}; rf.data.forEach(m=>{ FBV.refMap[m.id]=m; }); }
   if(r.error){ host.innerHTML=ctl+fbErrBox('Could not load the results: '+(r.error.message||'')); return; }
@@ -3123,13 +3128,13 @@ async function fbRenderResults(host){
     const seg=[[x&&x.c1,'#dc2626','Poor'],[x&&x.c2,'#d97706','Average'],[x&&x.c3,'#65a30d','Good'],[x&&x.c4,'#15803d','Excellent']];
     const bar=n?`<div class="fbr-bar">${seg.map(s=>{ const p=pct(s[0]||0,n); return p?`<i style="width:${100*(s[0]||0)/n}%;background:${s[1]}" title="${s[2]}: ${s[0]} (${p}%)">${p>=12?p+'%':''}</i>`:''; }).join('')}</div>`:'<span style="color:var(--text3,#6b7280)">No answers</span>';
     const flag=n&&((m!=null&&m<2.5)||(g!=null&&g<60))?'<span class="fbr-flag">Review</span>':(n&&n<5?'<span class="fbr-low">Few answers</span>':'');
-    trs+=`<tr><td>${i}. ${repEsc(q[0])}<span class="fbr-sw">${repEsc(q[1])}</span></td><td>${n}</td><td>${m==null?'—':`<span class="fbr-chip" style="background:${fbMeanColor(m)}">${m.toFixed(1)}/4</span>`}</td><td style="min-width:190px">${bar}</td><td>${g==null?'—':g+'%'}</td><td>${flag}</td></tr>`;
+    trs+=`<tr data-i="${i}" data-m="${m==null?'':m}"><td>${i}. ${repEsc(q[0])}<span class="fbr-sw">${repEsc(q[1])}</span></td><td>${n}</td><td>${m==null?'—':`<span class="fbr-chip" style="background:${fbMeanColor(m)}">${m.toFixed(1)}/4</span>`}</td><td style="min-width:190px">${bar}</td><td>${g==null?'—':g+'%'}</td><td>${flag}</td></tr>`;
     csv.push([i+'. '+q[0],n,m==null?'':m.toFixed(2),pct(x&&x.c1||0,n)==null?'':pct(x.c1,n),pct(x&&x.c2||0,n)==null?'':pct(x.c2,n),pct(x&&x.c3||0,n)==null?'':pct(x.c3,n),pct(x&&x.c4||0,n)==null?'':pct(x.c4,n),g==null?'':g,x?x.na:0]);
   }
   const nz=v=>v==null?'':v;
   if(q15) csv.push(['15. '+FB_Q[14][0]+' (overall)',q15.n,mean(q15)==null?'':mean(q15).toFixed(2),nz(pct(q15.c1,q15.n)),nz(pct(q15.c2,q15.n)),nz(pct(q15.c3,q15.n)),nz(pct(q15.c4,q15.n)),nz(ge(q15)),q15.na]);
   FBV.csv={rows:csv,name:'feedback-'+FBV.site+'-'+FBV.year+'-Q'+FBV.quarter+'-'+FBV.grp+'s.csv',meta:[['Renal Roads patient feedback'],['Site',FB_SITES[FBV.site]],['Period',FBV.year+' Quarter '+FBV.quarter],['Group',FBV.grp==='patient'?'Patients':'Caregivers'],['Forms returned',F.total||0],['Patients invited',inv==null?'':inv],['Response rate',rate==null?'':rate+'%'],['']]};
-  const table=`<h3 class="fbr-sec">Questions 1–14 by service area</h3><div class="fbr-scroll"><table class="fbr-t"><thead><tr><th>Service or experience</th><th>Valid</th><th>Mean</th><th>Poor · Average · Good · Excellent</th><th>Good / Excellent</th><th></th></tr></thead><tbody>${trs}</tbody></table></div>
+  const table=`<h3 class="fbr-sec">Questions 1–14 by service area</h3><div class="fbr-scroll"><table class="fbr-t"><thead><tr><th>Service or experience</th><th>Valid</th><th>Mean</th><th>Poor · Average · Good · Excellent</th><th>Good / Excellent</th><th></th></tr></thead><tbody id="fbr-svc-body">${trs}</tbody></table></div>
     <div class="fbr-note">Poor = 1, Average = 2, Good = 3, Excellent = 4. N/A, blank and skipped answers are not counted. <b>Review</b> marks a mean below 2.5 or fewer than 60% Good or Excellent.</div>`;
   const q15tbl=(()=>{
     const x=q15, q=FB_Q[14], n=x?x.n:0, m=mean(x), g=ge(x);
@@ -3161,12 +3166,37 @@ async function fbRenderResults(host){
   const insights=fbInsightsHtml(rows,mean,ge);
   const chart=fbTrendChart(tr);
   const cmp=fbCompareHtml(res,orr,otherSite);
-  let overview=''; try{ overview=fbOverviewHtml({rows,mean,ge,F,other,inv,rate,q15,tr,c,ug,orr}); }catch(e){ console.error('overview',e); }
-  host.innerHTML=ctl+overview+fbUrgHtml(ug)+tiles+insights+table+q15tbl+trend+chart+cmp+cm;
+  let overview=''; try{ overview=fbOverviewHtml({rows,mean,ge,F,other,inv,rate,q15,tr,c,ug,orr,ac}); }catch(e){ console.error('overview',e); }
+  // one long scroll was hard to read: group the blocks into tabs. Urgent concerns stay above the tabs so they are never hidden.
+  const tp=tiles.split('<div class="fbr-tile">'), invTile=tp.length===5?'<div class="fbr-tiles"><div class="fbr-tile">'+tp[2].trim()+'</div>':tiles;   // forms / rate / Q15 are already in the overview, keep only the "Patients invited" box
+  const sortBar='<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:14px 0 -6px"><span style="font-size:12.5px;color:var(--text3,#6b7280)">Sort the table below:</span><button type="button" id="fbr-sort-q" class="btn btn-sm btn-primary" onclick="fbSortSvc(\'q\')">Question order</button><button type="button" id="fbr-sort-low" class="btn btn-sm" onclick="fbSortSvc(\'low\')"><i class="ti ti-sort-ascending"></i> Lowest score first</button><button type="button" id="fbr-sort-high" class="btn btn-sm" onclick="fbSortSvc(\'high\')"><i class="ti ti-sort-descending"></i> Highest first</button></div>';
+  const tab=['overview','services','trends','comments'].includes(FBV.tab)?FBV.tab:'overview';
+  const pane=(k,h)=>'<div class="fbo-pane" data-pane="'+k+'"'+(tab===k?'':' hidden')+'>'+h+'</div>';
+  const nOpenF=(c&&!c.error)?(c.data||[]).filter(x=>x.followup&&!x.followup_done).length:0;
+  const tabBar='<div class="fbr-tabs">'+[['overview','Overview'],['services','Service scores'],['trends','Trends &amp; comparison'],['comments','Comments'+(nOpenF?' · '+nOpenF+' to contact':'')]].map(t=>'<button type="button" data-tab="'+t[0]+'" class="'+(tab===t[0]?'on':'')+'" onclick="fbTab(\''+t[0]+'\')">'+t[1]+'</button>').join('')+'</div>';
+  host.innerHTML=ctl+fbUrgHtml(ug)+tabBar+pane('overview',overview+invTile)+pane('services',q15tbl+insights+sortBar+table)+pane('trends',trend+chart+cmp)+pane('comments',cm);
+}
+function fbSortSvc(mode){
+  const tb=document.getElementById('fbr-svc-body'); if(!tb) return;
+  const rows=[...tb.querySelectorAll('tr[data-i]')], mv=r=>r.dataset.m===''?null:Number(r.dataset.m);
+  rows.sort((x,y)=>{
+    if(mode==='q') return Number(x.dataset.i)-Number(y.dataset.i);
+    const a=mv(x), b=mv(y);
+    if(a==null&&b==null) return Number(x.dataset.i)-Number(y.dataset.i);
+    if(a==null) return 1; if(b==null) return -1;      // areas with no scores always go last
+    return (mode==='low'?a-b:b-a)||Number(x.dataset.i)-Number(y.dataset.i);
+  }).forEach(r=>tb.appendChild(r));
+  ['q','low','high'].forEach(k=>{ const bt=document.getElementById('fbr-sort-'+k); if(bt) bt.classList.toggle('btn-primary',k===mode); });
+}
+function fbTab(t){
+  FBV.tab=t;
+  document.querySelectorAll('#fb-host .fbo-pane').forEach(e=>{ e.hidden=e.getAttribute('data-pane')!==t; });
+  document.querySelectorAll('#fb-host .fbr-tabs button').forEach(b=>b.classList.toggle('on',b.getAttribute('data-tab')===t));
 }
 // ---- Overview dashboard (top of the Results page) ----
 function fbOverviewHtml(o){
-  const {rows,mean,ge,F,other,inv,rate,q15,tr,c,ug,orr}=o;
+  const {rows,mean,ge,F,other,inv,rate,q15,tr,c,ug,orr,ac}=o;
+  FBV.printOv='';
   const pct=(a,n)=>n?Math.round(100*a/n):0;
   const s=[0,0,0,0], svc=[];
   for(let i=1;i<=14;i++){ const x=rows[i]; if(!x||!x.n) continue; s[0]+=x.c1||0; s[1]+=x.c2||0; s[2]+=x.c3||0; s[3]+=x.c4||0; if(mean(x)!=null) svc.push({i,n:x.n,m:mean(x),g:ge(x)}); }
@@ -3175,6 +3205,7 @@ function fbOverviewHtml(o){
     const hints=[], oF=(orr&&!orr.error&&orr.data&&orr.data.forms)||{}, otherSite=FBV.site==='kigumo'?'Mobile Truck':'Kigumo';
     if(other&&other.total>0) hints.push(other.total+' '+(FBV.grp==='patient'?'caregiver':'patient')+' form'+(other.total===1?'':'s')+' this quarter (switch the Patients/Caregivers filter)');
     if(oF[FBV.grp]&&oF[FBV.grp].total>0) hints.push(oF[FBV.grp].total+' '+grpName+' form'+(oF[FBV.grp].total===1?'':'s')+' at '+otherSite+' (switch the site filter)');
+    if(FBV.grp==='patient'){ const cq=FBV.year*4+FBV.quarter; [...(o.tr||[])].filter(t=>Number(t.forms)>0&&(t.year*4+t.quarter)!==cq).sort((a,b)=>(b.year*4+b.quarter)-(a.year*4+a.quarter)).slice(0,3).forEach(t=>hints.push(t.forms+' patient form'+(Number(t.forms)===1?'':'s')+' in '+t.year+' Q'+t.quarter+' (change the Year/Quarter filter)')); }
     return '<h3 class="fbr-sec" style="margin-top:6px">Overview</h3><div class="fbr-cmt"><div class="fbr-note" style="margin:0">No '+grpName+' forms for '+repEsc(FB_SITES[FBV.site])+' · '+FBV.year+' Q'+FBV.quarter+' yet.'+(hints.length?'<br><b>But there are:</b> '+hints.join('; ')+'.':' Check the year and quarter filters: a form shows under the quarter it was submitted in.')+'</div></div>';
   }
   // overall score (Q15 if available, otherwise the average of the services)
@@ -3183,10 +3214,10 @@ function fbOverviewHtml(o){
   const gc=m==null?'#94a3b8':m>=3?'#8CC63F':m>=2.5?'#fbbf24':'#f87171';
   const arc=m==null?0:Math.max(0,Math.min(100,(m-1)/3*100));
   // change since the previous quarter (patients only)
-  let delta='';
+  let delta='', dTxt='';
   if(FBV.grp==='patient'&&m!=null){
     const cur=FBV.year*4+FBV.quarter, pts=[...(tr||[])].filter(t=>t.q15!=null&&(t.year*4+t.quarter)<cur).sort((a,b)=>(a.year*4+a.quarter)-(b.year*4+b.quarter)), pv=pts[pts.length-1];
-    if(pv){ const d=m-Number(pv.q15), up=d>=0.05, dn=d<=-0.05;
+    if(pv){ const d=m-Number(pv.q15), up=d>=0.05, dn=d<=-0.05; dTxt=(d>=0?'+':'')+d.toFixed(1)+' since '+pv.year+' Q'+pv.quarter;
       delta='<div style="font-size:12.5px;margin-top:6px;color:'+(up?'#8CC63F':dn?'#f87171':'#cbd5e1')+'">'+(up?'▲ +':dn?'▼ ':'● ')+d.toFixed(1)+' since '+pv.year+' Q'+pv.quarter+'</div>'; }
   }
   const hero='<div class="fbo-card fbo-hero"><div class="fbo-h" style="color:#cbd5e1">Overall experience</div>'
@@ -3211,11 +3242,13 @@ function fbOverviewHtml(o){
   const toCall=(c&&!c.error)?(c.data||[]).filter(x=>x.followup&&!x.followup_done).length:0;
   const nCm=(c&&!c.error)?(c.data||[]).filter(x=>x.comment).length:0;
   const review=svc.filter(x=>x.m<2.5||(x.g!=null&&x.g<60)).length;
+  const openAct=(ac&&!ac.error)?(ac.data||[]).filter(x=>(x.status||'open')!=='done').length:null;
   const row=(ic,txt,n,bad)=>'<div style="display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--border,#e5e7eb)"><i class="ti '+ic+'" style="font-size:18px;color:'+(n&&bad?'#dc2626':'#15803d')+'"></i><span style="flex:1;font-size:13.5px">'+txt+'</span><span class="fbr-chip" style="min-width:34px;background:'+(n&&bad?'#dc2626':'#15803d')+'">'+n+'</span></div>';
   const attn='<div class="fbo-card"><div class="fbo-h">Needs your attention</div>'
     +row('ti-alert-octagon','Urgent concerns not yet reviewed',urgOpen,true)
     +row('ti-phone-call','Patients to contact back',toCall,true)
     +row('ti-chart-bar','Service areas to review',review,true)
+    +(openAct==null?'':row('ti-list-check','Improvement actions still open',openAct,true))
     +row('ti-messages','Comments received',nCm,false)+'</div>';
   // service areas ranked
   const ranked=[...svc].sort((a,b)=>b.m-a.m);
@@ -3232,6 +3265,14 @@ function fbOverviewHtml(o){
       +'<div style="display:flex;justify-content:space-between;font-size:11.5px;color:var(--text3,#6b7280)"><span>'+pts[0].year+' Q'+pts[0].quarter+' · '+Number(pts[0].q15).toFixed(1)+'</span><span>'+pts[pts.length-1].year+' Q'+pts[pts.length-1].quarter+' · '+Number(pts[pts.length-1].q15).toFixed(1)+'</span></div>';
   }
   const trend='<div class="fbo-card"><div class="fbo-h">Overall experience by quarter</div>'+spark+'</div>';
+  const nm=x=>x.i+'. '+repEsc(FB_Q[x.i-1][0])+' ('+x.m.toFixed(1)+')';
+  FBV.printOv='<h3 class="fbr-sec">At a glance</h3><div style="-webkit-print-color-adjust:exact;print-color-adjust:exact"><table class="fbr-t"><tbody>'
+    +'<tr><td><b>Overall experience</b></td><td>'+(m==null?'—':m.toFixed(1)+' / 4 · '+label+(dTxt?' · '+dTxt:''))+'</td></tr>'
+    +'<tr><td><b>Rated Good or Excellent</b></td><td>'+(tot?pct(s[2]+s[3],tot)+'% of '+tot+' answers (questions 1–14)':'—')+'</td></tr>'
+    +'<tr><td><b>Rating mix</b></td><td>'+names.map((n,k)=>n+' '+pct(s[k],tot)+'%').join(' · ')+'</td></tr>'
+    +'<tr><td><b>Strongest areas</b></td><td>'+(ranked.slice(0,3).map(nm).join('<br>')||'—')+'</td></tr>'
+    +'<tr><td><b>Lowest-scoring areas</b></td><td>'+(ranked.length>3?ranked.slice(-3).reverse().map(nm).join('<br>'):ranked.length?[...ranked].reverse().map(nm).join('<br>'):'—')+'</td></tr>'
+    +'<tr><td><b>Service areas to review</b></td><td>'+review+'</td></tr></tbody></table></div>';
   return '<h3 class="fbr-sec" style="margin-top:6px">Overview · '+repEsc(FB_SITES[FBV.site])+' · '+FBV.year+' Q'+FBV.quarter+'</h3><div class="fbo-grid">'+hero+mix+attn+bars+trend+'</div>';
 }
 // ---- Service scorecard: strongest areas and areas needing attention ----
@@ -3382,7 +3423,7 @@ async function fbRenderLinks(host){
   if(error){ host.innerHTML=fbErrBox('Could not load the feedback links: '+(error.message||'')); return; }
   const base=location.origin+location.pathname;
   FB_LINKS={}; let cards='';
-  ['truck','kigumo'].forEach(s=>{
+  (FBV.site==='truck'?['truck','kigumo']:['kigumo','truck']).forEach(s=>{   // the site you are working in comes first, but both are always shown
     const row=(data||[]).find(r=>r.site===s); if(!row) return;
     const link=base+'?f='+s+'&c='+row.code; FB_LINKS[s]=link;
     cards+=`<div style="border:1px solid var(--border,#e5e7eb);border-radius:14px;padding:16px;margin-bottom:14px;display:flex;gap:18px;flex-wrap:wrap;align-items:flex-start">
@@ -3393,7 +3434,7 @@ async function fbRenderLinks(host){
         <input readonly value="${repEsc(link)}" onclick="this.select()" style="width:100%;font-size:12.5px;margin-bottom:10px">
         <div style="display:flex;gap:8px;flex-wrap:wrap">
           <button class="btn btn-sm btn-primary" onclick="fbCopy('${s}')"><i class="ti ti-copy"></i> Copy link</button>
-          <button class="btn btn-sm" onclick="window.open(FB_LINKS['${s}'],'_blank')"><i class="ti ti-external-link"></i> Open form</button>
+          <button class="btn btn-sm" onclick="window.open(FB_LINKS['${s}'],'_blank')"><i class="ti ti-external-link"></i> Open ${repEsc(FB_SITES[s])} form</button>
           <button class="btn btn-sm" onclick="fbPrintPoster('${s}')"><i class="ti ti-printer"></i> Print poster</button>
           ${fbCanReset()?`<button class="btn btn-sm" style="color:#b91c1c" onclick="fbNewCode('${s}')"><i class="ti ti-refresh"></i> New code</button>`:''}
         </div></div></div>`;
@@ -3401,7 +3442,7 @@ async function fbRenderLinks(host){
   host.innerHTML=`${cards||'<div>No sites found. Run the feedback database script in Supabase first.</div>'}
     <div style="border:1px solid var(--border,#e5e7eb);border-radius:14px;padding:16px;margin-bottom:14px">
       <h3 style="margin:0 0 4px">Paper form</h3>
-      <div style="font-size:13px;color:var(--text3,#6b7280);margin-bottom:10px">For patients without a phone. Print as many as needed, then type each returned form into the online form (use <b>Open form</b> above) so it is counted in the results. Handle any urgent concern ticked on a paper form straight away.</div>
+      <div style="font-size:13px;color:var(--text3,#6b7280);margin-bottom:10px">For patients without a phone. Print as many as needed, then type each returned form into the online form of the SAME site it came from (use the <b>Open … form</b> button on that site's card above) so it is counted in the results. Handle any urgent concern ticked on a paper form straight away.</div>
       <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn btn-sm btn-primary" onclick="fbPrintBlank('en')"><i class="ti ti-printer"></i> English</button><button class="btn btn-sm btn-primary" onclick="fbPrintBlank('sw')"><i class="ti ti-printer"></i> Kiswahili</button><button class="btn btn-sm btn-primary" onclick="fbPrintBlank('both')"><i class="ti ti-printer"></i> English + Kiswahili</button></div></div>
     
     <div class="fbr-note">Anyone who has a link can send a form, so share it only with patients. If a link is shared by mistake, ${fbCanReset()?'press <b>New code</b>':'ask an admin or the Nurse in charge to press <b>New code</b>'}: the old link and printed QR code stop working and the new one must be printed.</div>`;
@@ -3644,7 +3685,7 @@ async function fbPrint(){
   const fd=d=>d?new Date(d+'T00:00:00').toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'}):'—';
   const at=`<h3 class="fbr-sec">Actions</h3><div class="fbr-scroll"><table class="fbr-t"><thead><tr><th>Theme</th><th>Action</th><th>Responsible</th><th>Due</th><th>Progress</th></tr></thead><tbody>${acts.map(x=>`<tr><td>${repEsc(x.theme)}</td><td>${repEsc(x.action)}</td><td>${repEsc(x.owner||'—')}</td><td>${fd(x.due_date)}</td><td>${(FB_ST[x.status]||FB_ST.open)[0]}</td></tr>`).join('')||'<tr><td colspan="5">No actions recorded</td></tr>'}</tbody></table></div>`;
   const extra='h1{margin:0 0 4px;color:#1E1D70;font-size:22px}.fbr-t td,.fbr-t th{border-bottom:1px solid #ddd}.fbr-scroll{overflow:visible;border:1px solid #ddd}tr{page-break-inside:avoid}';
-  fbPrintDoc(w,'Patient feedback summary',css+extra,FBV.print.head+FBV.print.table+FBV.print.trend+at+'<div class="fbr-note">Printed '+new Date().toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'})+'. Individual comments and contact details are not included.</div>');
+  fbPrintDoc(w,'Patient feedback summary',css+extra,FBV.print.head+(FBV.printOv||'')+FBV.print.table+FBV.print.trend+at+'<div class="fbr-note">Printed '+new Date().toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'})+'. Individual comments and contact details are not included.</div>');
 }
 // ===== END PATIENT FEEDBACK =====
 

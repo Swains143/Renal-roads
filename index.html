@@ -3161,17 +3161,22 @@ async function fbRenderResults(host){
   const insights=fbInsightsHtml(rows,mean,ge);
   const chart=fbTrendChart(tr);
   const cmp=fbCompareHtml(res,orr,otherSite);
-  const overview=fbOverviewHtml({rows,mean,ge,F,other,inv,rate,q15,tr,c,ug});
+  let overview=''; try{ overview=fbOverviewHtml({rows,mean,ge,F,other,inv,rate,q15,tr,c,ug,orr}); }catch(e){ console.error('overview',e); }
   host.innerHTML=ctl+overview+fbUrgHtml(ug)+tiles+insights+table+q15tbl+trend+chart+cmp+cm;
 }
 // ---- Overview dashboard (top of the Results page) ----
 function fbOverviewHtml(o){
-  const {rows,mean,ge,F,other,inv,rate,q15,tr,c,ug}=o;
+  const {rows,mean,ge,F,other,inv,rate,q15,tr,c,ug,orr}=o;
   const pct=(a,n)=>n?Math.round(100*a/n):0;
   const s=[0,0,0,0], svc=[];
   for(let i=1;i<=14;i++){ const x=rows[i]; if(!x||!x.n) continue; s[0]+=x.c1||0; s[1]+=x.c2||0; s[2]+=x.c3||0; s[3]+=x.c4||0; if(mean(x)!=null) svc.push({i,n:x.n,m:mean(x),g:ge(x)}); }
   const tot=s[0]+s[1]+s[2]+s[3], grpName=FBV.grp==='patient'?'patient':'caregiver';
-  if(!(F.total>0)&&!tot) return '<h3 class="fbr-sec" style="margin-top:6px">Overview</h3><div class="fbr-cmt"><div class="fbr-note" style="margin:0">The overview fills in as soon as the first '+grpName+' forms for this quarter come in.</div></div>';
+  if(!(F.total>0)&&!tot){
+    const hints=[], oF=(orr&&!orr.error&&orr.data&&orr.data.forms)||{}, otherSite=FBV.site==='kigumo'?'Mobile Truck':'Kigumo';
+    if(other&&other.total>0) hints.push(other.total+' '+(FBV.grp==='patient'?'caregiver':'patient')+' form'+(other.total===1?'':'s')+' this quarter (switch the Patients/Caregivers filter)');
+    if(oF[FBV.grp]&&oF[FBV.grp].total>0) hints.push(oF[FBV.grp].total+' '+grpName+' form'+(oF[FBV.grp].total===1?'':'s')+' at '+otherSite+' (switch the site filter)');
+    return '<h3 class="fbr-sec" style="margin-top:6px">Overview</h3><div class="fbr-cmt"><div class="fbr-note" style="margin:0">No '+grpName+' forms for '+repEsc(FB_SITES[FBV.site])+' · '+FBV.year+' Q'+FBV.quarter+' yet.'+(hints.length?'<br><b>But there are:</b> '+hints.join('; ')+'.':' Check the year and quarter filters: a form shows under the quarter it was submitted in.')+'</div></div>';
+  }
   // overall score (Q15 if available, otherwise the average of the services)
   let m=(q15&&mean(q15)!=null)?mean(q15):(svc.length?svc.reduce((a,b)=>a+b.m,0)/svc.length:null);
   const label=m==null?'No score yet':m>=3.5?'Excellent':m>=3?'Good':m>=2.5?'Fair':'Needs attention';
